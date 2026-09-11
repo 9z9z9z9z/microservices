@@ -11,9 +11,9 @@ app = FastAPI(title=SERVICE_NAME, version=SERVICE_VERSION)
 
 
 class AlertCreate(BaseModel):
-    equipment_id: str = Field(min_length=1)
-    code: str = Field(min_length=2, max_length=40)
-    severity: Literal["warning", "critical"]
+    alert_code: str = Field(min_length=1)                   # Код угрозы
+    description: str = Field(min_length=2, max_length=40)   # Описание угрозы
+    severity: Literal["warning", "critical"]                # Уровень угрозы
 
 
 class Alert(AlertCreate):
@@ -22,7 +22,12 @@ class Alert(AlertCreate):
 
 
 store: dict[str, Alert] = {
-    "alert-001": Alert(id="alert-001", equipment_id="press-07", code="TEMP_HIGH", severity="critical")
+    "alert-001": Alert(
+        id="alert-001",
+        alert_code="press-07",
+        description="TEMP_HIGH",
+        severity="critical",
+    )
 }
 
 
@@ -43,15 +48,61 @@ def get_alert(alert_id: str) -> Alert:
     return store[alert_id]
 
 
+@app.post("/alerts/delete_alert/{alert_id}", status_code=status.HTTP_200_OK)
+def delete_alert(alert_id: str) -> None:
+    if alert_id not in store:
+        raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
+
+    del store[alert_id]
+
+
+"""
+Создаём тревогу, попытка создания дубликата кидает 422
+"""
 @app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED)
 def create_alert(payload: AlertCreate) -> Alert:
-    # TODO: создать тревогу; не создавать дубликат открытой пары equipment_id + code.
-    
-    raise HTTPException(status_code=501, detail="Implement create_alert")
+    for alert in store.values():
+        if (
+            alert.alert_code == payload.alert_code
+            and alert.description == payload.description
+            and alert.status == "open"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Open alert with this code already exists",
+            )
+
+    alert_id = str(uuid4())
+    alert = Alert(
+        id=alert_id,
+        alert_code=payload.alert_code,
+        description=payload.description,
+        severity=payload.severity,
+        status="open",
+    )
+
+    store[alert_id] = alert
+    return alert
 
 
+"""
+Подтверждаем запущенную тревогу, повторный запуск кидает 409
+"""
 @app.post("/alerts/{alert_id}/acknowledge", response_model=Alert)
 def acknowledge_alert(alert_id: str) -> Alert:
-    # TODO: подтвердить open-тревогу; повторное подтверждение вернуть как 409.
-    raise HTTPException(status_code=501, detail="Implement acknowledge_alert")
+    if alert_id not in store:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Alert with {alert_id} code not found"
+        )
+
+    alert = store[alert_id]
+    if alert.status == "acknowledged":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Alert {alert_id} is already acknowledged"
+        )
+
+    alert.status = "acknowledged"
+    return alert
 
