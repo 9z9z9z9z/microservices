@@ -46,6 +46,7 @@ def get_alert(alert_id: str) -> Alert:
 @app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED)
 def create_alert(payload: AlertCreate) -> Alert:
     # TODO: создать тревогу; не создавать дубликат открытой пары equipment_id + code.
+    
     raise HTTPException(status_code=501, detail="Implement create_alert")
 
 
