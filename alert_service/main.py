@@ -2,7 +2,7 @@ import os
 from typing import Literal, Optional
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, status, Query
+from fastapi import FastAPI, HTTPException, status, Query, Response
 from pydantic import BaseModel, Field
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
@@ -15,6 +15,14 @@ class AlertCreate(BaseModel):
     description: str = Field(min_length=2, max_length=40)   # Описание угрозы
     severity: Literal["warning", "critical"]                # Уровень угрозы
 
+class AlertPatch(BaseModel):
+    description: Optional[str] = Field(
+        default=None,
+        min_length=2,
+        max_length=40,
+    )
+    severity: Optional[Literal["warning", "critical"]] = None
+    status: Optional[Literal["open", "acknowledged"]] = None
 
 class Alert(AlertCreate):
     id: str
@@ -39,7 +47,7 @@ def health() -> dict[str, str]:
 def list_alerts(
     alert_code: Optional[str] = Query(None, alias="alert_code", min_length=1),
     desc: Optional[str]       = Query(None, alias="description", min_length=2, max_length=40),
-    status: Literal["open", "acknowledged"] | None = Query(None)
+    status: Optional[Literal["open", "acknowledged"]] = Query(None)
 ) -> list[Alert]:
     alerts = list(store.values())
     if not (alert_code or desc or status):
@@ -62,7 +70,6 @@ def get_alert(alert_id: str) -> Alert:
         raise HTTPException(status_code=404, detail="Alert not found")
     return store[alert_id]
 
-
 @app.post("/alerts/delete_alert/{alert_id}", status_code=status.HTTP_200_OK)
 def delete_alert(alert_id: str) -> None:
     if alert_id not in store:
@@ -70,18 +77,50 @@ def delete_alert(alert_id: str) -> None:
 
     del store[alert_id]
 
+@app.patch("/alerts/{alert_id}", response_model=Alert)
+def patch_alert(alert_id: str, payload: AlertPatch) -> Alert:
+    if not alert_id:
+        raise HTTPException(
+            status_code=422,
+            detail="Empty alert id"
+        )
+
+    alert = store.get(alert_id)
+
+    if alert is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Alert {alert_id} not found",
+        )
+
+    changes = payload.model_dump(exclude_unset=True)
+
+    if not changes:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one field is required",
+        )
+
+    updated = alert.model_copy(update=changes)
+    if updated == store[alert_id]:
+        raise HTTPException(
+            status_code=409,
+            detail="Current alert and updated are equal"
+        )
+
+    store[alert_id] = updated
+    return updated
 
 """
 Создаём тревогу, попытка создания дубликата кидает 422
 """
-@app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED)
-def create_alert(payload: AlertCreate) -> Alert:
+@app.post("/alerts",response_model=Alert, status_code=status.HTTP_201_CREATED)
+def create_alert(payload: AlertCreate,
+                 response: Response) -> Alert:
     for alert in store.values():
-        if (
-            alert.alert_code == payload.alert_code
+        if (alert.alert_code == payload.alert_code
             and alert.description == payload.description
-            and alert.status == "open"
-        ):
+            and alert.status == "open"):
             raise HTTPException(
                 status_code=409,
                 detail="Open alert with this code already exists",
@@ -97,6 +136,7 @@ def create_alert(payload: AlertCreate) -> Alert:
     )
 
     store[alert_id] = alert
+    response.headers["Location"] = f"/alerts/{alert.id}"
     return alert
 
 
