@@ -61,7 +61,105 @@ $ curl -v -H 'X-Request-ID: lab2-demo' http://127.0.0.1:8000/health
 | application/json | Медиатип |
 
 ---
-3. 
+## 3. 
 
+Теперь GET запрос у нас умный и позволяет, при наличии фильтров, отсеять ненужные алярмы.
+
+Пример работы:
+
+``` bash
+> curl -i http:/127.0.0.1:8000/alerts
+
+HTTP/1.1 200 OK
+date: Mon, 28 Sep 2026 13:06:56 GMT
+server: uvicorn
+content-length: 237
+content-type: application/json
+
+[{"alert_code":"press-07","description":"TEMP_HIGH","severity":"critical","id":"alert-001","status":"open"},{"alert_code":"123","description":"some_alert","severity":"warning","id":"b39c7808-f0cf-41fd-901b-f57f737ebe75","status":"open"}]
+```
+
+``` bash
+> curl -i http:/127.0.0.1:8000/alerts?status=opea
+
+HTTP/1.1 422 Unprocessable Content
+date: Mon, 28 Sep 2026 13:08:17 GMT
+server: uvicorn
+content-length: 172
+content-type: application/json
+
+{"detail":[{"type":"literal_error","loc":["query","status"],"msg":"Input should be 'open' or 'acknowledged'","input":"opea","ctx":{"expected":"'open' or 'acknowledged'"}}]}
+```
+
+``` bash
+> curl -i http:/127.0.0.1:8000/alerts?status=open
+HTTP/1.1 200 OK
+date: Mon, 28 Sep 2026 13:08:54 GMT
+server: uvicorn
+content-length: 237
+content-type: application/json
+
+[{"alert_code":"press-07","description":"TEMP_HIGH","severity":"critical","id":"alert-001","status":"open"},{"alert_code":"123","description":"some_alert","severity":"warning","id":"b39c7808-f0cf-41fd-901b-f57f737ebe75","status":"open"}]
+```
+---
+
+## 4.
+
+Далее пройдёмся по PATCH запросу с ограничениями.
+
+Пример связки для демонстрации:
+
+``` bash
+> curl -i http://127.0.0.1:8000/alerts
+HTTP/1.1 200 OK
+date: Mon, 28 Sep 2026 15:12:12 GMT
+server: uvicorn
+content-length: 108
+content-type: application/json
+
+[{"alert_code":"press-07","description":"TEMP_HIGH","severity":"critical","id":"alert-001","status":"open"}]
+
+> curl -i -X PATCH http://127.0.0.1:8000/alerts/alert-001 \
+    -H 'Content-Type: application/json' -d '{"status":"acknowledged"}'
+
+HTTP/1.1 200 OK
+date: Mon, 28 Sep 2026 15:14:33 GMT
+server: uvicorn
+content-length: 114
+content-type: application/json
+
+{"alert_code":"press-07","description":"TEMP_HIGH","severity":"critical","id":"alert-001","status":"acknowledged"}
+
+> curl -i http://127.0.0.1:8000/alerts
+
+HTTP/1.1 200 OK
+date: Mon, 28 Sep 2026 15:14:41 GMT
+server: uvicorn
+content-length: 116
+content-type: application/json
+
+[{"alert_code":"press-07","description":"TEMP_HIGH","severity":"critical","id":"alert-001","status":"acknowledged"}]
+```
+
+---
+
+## 5.
+
+Далее работаем с уже существующим POST-методом для создания alert-а и добавляем к возврату location новой сущности.
+
+``` bash
+> curl -i -X POST http://127.0.0.1:8000/alerts \
+          -H 'Content-Type: application/json' \
+          -d '{"alert_code":"123","description":"some_info","severity":"warning"}'
+
+HTTP/1.1 201 Created
+date: Mon, 28 Sep 2026 15:24:14 GMT
+server: uvicorn
+content-length: 127
+content-type: application/json
+location: /alerts/b2702b79-3a0c-4899-b34a-f3ce9777bd35
+
+{"alert_code":"123","description":"some_info","severity":"warning","id":"b2702b79-3a0c-4899-b34a-f3ce9777bd35","status":"open"
+```
 
 
