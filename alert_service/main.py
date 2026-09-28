@@ -37,16 +37,19 @@ def health() -> dict[str, str]:
 
 @app.get("/alerts", response_model=list[Alert], tags=["alerts"])
 def list_alerts(
-    alert_code: Optional[str] = Query(None, alias="alert_code"),
-    desc: Optional[str]       = Query(None, alias="description"),
+    alert_code: Optional[str] = Query(None, alias="alert_code", min_length=1),
+    desc: Optional[str]       = Query(None, alias="description", min_length=2, max_length=40),
     status: Literal["open", "acknowledged"] | None = Query(None)
 ) -> list[Alert]:
     alerts = list(store.values())
-    if alert_code is not None:
+    if not (alert_code or desc or status):
+        return alerts
+
+    if alert_code:
         alerts = [alert for alert in alerts if alert.alert_code == alert_code]
-    if desc is not None:
+    if desc:
         alerts = [alert for alert in alerts if alert.description == desc]
-    if status is not None:
+    if status:
         alerts = [alert for alert in alerts if alert.status == status]
         
     if not alerts:
