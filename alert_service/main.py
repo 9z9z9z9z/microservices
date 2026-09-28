@@ -1,8 +1,8 @@
 import os
-from typing import Literal
+from typing import Literal, Optional
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, status, Query
 from pydantic import BaseModel, Field
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
@@ -35,11 +35,23 @@ store: dict[str, Alert] = {
 def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE_NAME, "version": SERVICE_VERSION}
 
-
-@app.get("/alerts", response_model=list[Alert])
-def list_alerts() -> list[Alert]:
-    return list(store.values())
-
+@app.get("/alerts", response_model=list[Alert], tags=["alerts"])
+def list_alerts(
+    alert_code: Optional[str] = Query(None, alias="alert_code"),
+    desc: Optional[str]       = Query(None, alias="description"),
+    status: Literal["open", "acknowledged"] | None = Query(None)
+) -> list[Alert]:
+    alerts = list(store.values())
+    if alert_code is not None:
+        alerts = [alert for alert in alerts if alert.alert_code == alert_code]
+    if desc is not None:
+        alerts = [alert for alert in alerts if alert.description == desc]
+    if status is not None:
+        alerts = [alert for alert in alerts if alert.status == status]
+        
+    if not alerts:
+        raise HTTPException(status_code=404, detail="Alerts not found")
+    return alerts
 
 @app.get("/alerts/{alert_id}", response_model=Alert)
 def get_alert(alert_id: str) -> Alert:
