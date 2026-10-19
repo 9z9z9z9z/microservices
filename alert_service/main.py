@@ -1,8 +1,9 @@
 import os
+from time import perf_counter
 from typing import Literal, Optional
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, status, Query, Response
+from fastapi import FastAPI, HTTPException, status, Query, Response, Request
 from pydantic import BaseModel, Field
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
@@ -161,3 +162,11 @@ def acknowledge_alert(alert_id: str) -> Alert:
     alert.status = "acknowledged"
     return alert
 
+@app.middleware("http")
+async def add_diagnostic_headers(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID", str(uuid4()))
+    started = perf_counter()
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time-ms"] = (f"Hi! {(perf_counter() - started) * 1000:.2f}")
+    return response
