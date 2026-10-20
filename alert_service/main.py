@@ -44,26 +44,68 @@ store: dict[str, Alert] = {
 def health() -> dict[str, str]:
     return {"status": "ok", "service": SERVICE_NAME, "version": SERVICE_VERSION}
 
+
 @app.get("/alerts", response_model=list[Alert], tags=["alerts"])
 def list_alerts(
-    alert_code: Optional[str] = Query(None, alias="alert_code", min_length=1),
-    desc: Optional[str]       = Query(None, alias="description", min_length=2, max_length=40),
-    status: Optional[Literal["open", "acknowledged"]] = Query(None)
+    alert_code: Optional[str] = Query(None, min_length=1),
+    desc: Optional[str] = Query(
+        None,
+        alias="description",
+        min_length=2,
+        max_length=40,
+    ),
+    status: Optional[Literal["open", "acknowledged"]] = Query(None),
 ) -> list[Alert]:
-    alerts = list(store.values())
-    if not (alert_code or desc or status):
-        return alerts
+    all_alerts = list(store.values())
 
-    if alert_code:
-        alerts = [alert for alert in alerts if alert.alert_code == alert_code]
-    if desc:
-        alerts = [alert for alert in alerts if alert.description == desc]
-    if status:
-        alerts = [alert for alert in alerts if alert.status == status]
-        
+    # Собираем переданные фильтры.
+    filters: list[tuple[str, str]] = []
+
+    if alert_code is not None:
+        filters.append(("alert_code", alert_code))
+    if desc is not None:
+        filters.append(("description", desc))
+    if status is not None:
+        filters.append(("status", status))
+    if not filters:
+        return all_alerts
+
+    # Применяем все фильтры одновременно.
+    alerts = all_alerts
+
+    for field, value in filters:
+        alerts = [
+            alert
+            for alert in alerts
+            if getattr(alert, field) == value
+        ]
+
     if not alerts:
-        raise HTTPException(status_code=404, detail="Alerts not found")
+        # Проверяем, существует ли совпадение
+        # для каждого фильтра по отдельности.
+        individual_matches = all(
+            any(
+                getattr(alert, field) == value
+                for alert in all_alerts
+            )
+            for field, value in filters
+        )
+
+        # Если фильтры по отдельности подходят,
+        # но вместе не дают результатов, это конфликт.
+        if len(filters) > 1 and individual_matches:
+            raise HTTPException(
+                status_code=400,
+                detail="Filters are contradictory",
+            )
+
+        raise HTTPException(
+            status_code=404,
+            detail="Alerts not found",
+        )
+
     return alerts
+
 
 @app.get("/alerts/{alert_id}", response_model=Alert)
 def get_alert(alert_id: str) -> Alert:
@@ -100,6 +142,12 @@ def patch_alert(alert_id: str, payload: AlertPatch) -> Alert:
         raise HTTPException(
             status_code=400,
             detail="At least one field is required",
+        )
+
+    if (alert.status == "acknowledged" and changes.get("status") == "open"):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot reopen an acknowledged alert",
         )
 
     updated = alert.model_copy(update=changes)
@@ -168,5 +216,6 @@ async def add_diagnostic_headers(request: Request, call_next):
     started = perf_counter()
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
-    response.headers["X-Process-Time-ms"] = (f"Hi! {(perf_counter() - started) * 1000:.2f}")
+    response.headers["X-Process-Time-ms"] = (f"{(perf_counter() - started) * 1000:.2f}")
     return response
+# END

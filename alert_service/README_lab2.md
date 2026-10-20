@@ -321,6 +321,7 @@ uvicorn main:app --host 127.0.0.1 --port 8443 \
     --ssl-certfile certs/dev-cert.pem
 ```
 Swagger открывается
+
 ![](../imgs/https.png)
 
 ## 9. Делаем великолепный nginx
@@ -335,11 +336,118 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
 chmod 600 certs/dev-key.pem
 ```
 
+``` bash
+sudo install -m 644 \
+  /home/nikolay/dev/microservices/.certs/dev-cert.pem \
+  /etc/ssl/certs/alerts-dev-cert.pem
+
+sudo install -m 600 \
+  /home/nikolay/dev/microservices/.certs/dev-key.pem \
+  /etc/ssl/private/alerts-dev-key.pem
+```
+
 Создаём nginx.conf и переносим его:
 ``` bash
-sudo mv nginx.conf /etc/nginx/conf.d/nginx.conf
+sudo touch /etc/nginx/conf.d/alerts.conf
+```
+Содержимое
+``` nginx
+upstream alerts_backend {
+    server 127.0.0.1:8001;
+    server 127.0.0.1:8002;
+}
+
+server {
+    listen 8443 ssl;
+    server_name localhost;
+
+    # TLS-сертификат и приватный ключ
+    ssl_certificate     /etc/ssl/certs/alerts-dev-cert.pem;
+    ssl_certificate_key /etc/ssl/private/alerts-dev-key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 1m;
+
+    location / {
+	      # Вот этой штукой как раз и делаем распределение
+        proxy_pass http://alerts_backend;
+
+        # Заголовки исходного запроса
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+	      proxy_set_header X-Request-IP $request_id;
+
+	proxy_connect_timeout 2s;
+	proxy_read_timeout 5s;
+    }
+}
+
+# Перенаправление HTTP на HTTPS
+server {
+    listen 8080;
+    server_name localhost 127.0.0.1;
+
+    return 301 https://$host:8443$request_uri;
+}
 ```
 
+Примеры того, что всё работает
 ``` bash
+  curl \
+    --cacert ../.certs/dev-cert.pem \
+    https://localhost:8443/health
 
+{"status":"ok","service":"alert-instance-1","version":"0.1.0"}⏎
+
+  curl \
+    --cacert /home/nikolay/dev/microservices/.certs/dev-cert.pem \
+    -X POST https://localhost:8443/alerts \
+    -H "Content-Type: application/json" \
+    -d '{"alert_code": "press-08", "description": "PRESSURE_HIGH", "severity": "warning"}'
+
+{"alert_code":"press-08","description":"PRESSURE_HIGH","severity":"warning","id":"37093119-e54b-44a5-a207-e1c94517650e","status":"open"}⏎ 
 ```
+## 10. А теперь тесты
+Таблица с информацией по тестам:
+
+| №	| Тест	| Что проверяет	| Ожидаемый код |
+| ---| --- | --- | --- |
+1	| test_health | Эндпоинт проверки состояния сервиса /health доступен	200
+2	| test_seed_alert_is_readable | Начальная тревога alert-001 доступна; её severity равен critical | 200
+3	| test_get_unknown_alert_404 | Запрос тревоги с несуществующим ID возвращает ошибку | 404
+4	| test_create_alert_201 | Создание тревоги; проверяются поля ответа, ID и статус open, затем созданная тревога удаляется | 201, затем 200
+5	| test_publish_existing_alert_409 | Повторное создание открытой тревоги с теми же кодом и описанием запрещено | 201, затем 409
+6	| test_deleting_exiting_alert_200 | Создание тревоги и успешное удаление существующей записи | 201, затем 200
+7	| test_deleting_unknown_alert_404 | Удаление тревоги с несуществующим ID | 404
+8	| test_create_invalid_payload_422 | Некорректные поля при создании: пустой alert_code, слишком короткое описание и недопустимый severity | 422
+9	| test_acknowledge_alert_200 | Создание открытой тревоги и её успешное подтверждение; проверяются ID и новый статус | 201, затем 200
+10 | test_acknowledge_unknown_alert_404 | Подтверждение несуществующей тревоги | 404
+11 | test_acknowledge_acknowledged_alert_409 | Повторное подтверждение уже подтверждённой тревоги запрещено | 201, затем 200, затем 409
+12 | test_filter_by_status | Фильтр по status возвращает только ожидаемую тревогу alert-002 | 200
+13 | test_filter_by_two_fields | Одновременная фильтрация по alert_code и status | 200
+14 | test_filter_invalid_status_422 | Недопустимое значение фильтра, например status=closed | 422
+15 | test_filter_contradictory_filters_400 | Два фильтра по отдельности совпадают с данными, но их комбинация противоречива | 400
+16 | test_patch_changes_only_provided_field | PATCH меняет только description, не затрагивая остальные поля тревоги | 200
+17 | test_patch_empty_payload_400 | Пустое тело PATCH не принимается | 400
+18 | test_patch_reopen_acknowledged_alert_409 | Подтверждённую тревогу нельзя перевести обратно в open через PATCH | 409
+19 | test_creation_returns_location_header | Создание возвращает 201 и заголовок Location с URI новой тревоги | 201
+20 | test_http_request_diagnostic_headers | Возврат X-Request-ID и числового неотрицательного X-Process-Time-ms | 200
+
+---
+
+
+# Таблица с маршрутами.
+
+| Метод | URI | Входные данные | Успешный статус | Ошибки |
+| :---: | :---: | :---: | :---: | :---: |
+| GET | /health | Нет | 200 OK | —
+| GET | /alerts | Query-параметры: alert_code, description, status | 200 OK — найден список тревог | <ul><li>400 — противоречивые фильтры;</li> <li>404 — нет подходящих тревог;</li> <li>422 — недопустимые query-параметры;</li></ul>|
+| GET | /alerts/{alert_id} | alert_id в URI | 200 OK — тревога найдена | 404 — тревога не найдена |
+| POST | /alerts | JSON: alert_code, description, severity | 201 Created | <ul><li>409 — уже есть открытая тревога с теми же кодом и описанием;</li><li>422 — невалидное тело запроса </li></ul>|
+| POST | /alerts/delete_alert/{alert_id} | alert_id в URI | 200 OK | 404 — тревога не найдена |
+| PATCH | /alerts/{alert_id} | alert_id в URI; JSON с полями description, severity, status | 200 OK — тревога обновлена | <ul><li>400 — пустое тело;</li><li>404 — тревога не найдена;</li><li>409 — нет фактических изменений или запрещён переход статуса;</li><li>422 — невалидное тело запроса</li></ul>|
+| POST | /alerts/{alert_id}/acknowledge | alert_id в URI | 200 OK — тревога подтверждена | 404 — тревога не найдена; 409 — тревога уже подтверждена |
+---
+
