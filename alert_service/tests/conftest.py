@@ -1,7 +1,7 @@
 
 import pytest
 
-from main import Alert, store
+from alert_service.backend.main import Alert, store
 
 
 def seed_alerts() -> dict[str, Alert]:
