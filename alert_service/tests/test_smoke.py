@@ -8,6 +8,13 @@ client = TestClient(app)
 def test_health() -> None:
     assert client.get("/health").status_code == 200
 
+
+def test_health_live_and_ready() -> None:
+    assert client.get("/health/live").status_code == 200
+    ready = client.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "database": "ok"}
+
 def test_seed_alert_is_readable() -> None:
     response = client.get("/alerts/alert-001")
     assert response.status_code == 200

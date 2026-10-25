@@ -1,0 +1,1 @@
+"""Maintenance alert service package."""

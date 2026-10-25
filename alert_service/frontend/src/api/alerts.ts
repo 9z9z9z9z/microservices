@@ -65,7 +65,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   } catch {
     throw new ApiError(
-      'Не удалось связаться с backend. Проверь, запущен ли FastAPI на порту 8000.',
+      'Не удалось связаться с API. Проверь, запущены ли контейнеры Docker Compose.',
       0,
     );
   }

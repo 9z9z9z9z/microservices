@@ -25,8 +25,21 @@ function errorMessage(error: unknown): string {
 }
 
 type StatusFilter = 'all' | AlertStatus;
+type Theme = 'light' | 'dark';
+
+const THEME_STORAGE_KEY = 'maintenance-monitor-theme';
+
+function getInitialTheme(): Theme {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    // localStorage may be disabled by the browser; the page still works without it.
+    return 'light';
+  }
+}
 
 export default function App() {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +64,22 @@ export default function App() {
   useEffect(() => {
     void loadAlerts();
   }, [loadAlerts]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) {
+      themeColor.content = theme === 'dark' ? '#0b0811' : '#101827';
+    }
+
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Theme switching remains available even when browser storage is disabled.
+    }
+  }, [theme]);
 
   const filteredAlerts = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -141,6 +170,20 @@ export default function App() {
             <span>Демонстрационный режим</span>
           </div>
         </div>
+
+        <button
+          className="theme-toggle"
+          type="button"
+          aria-pressed={theme === 'dark'}
+          aria-label={theme === 'dark' ? 'Переключить на светлую тему' : 'Переключить на тёмную тему'}
+          onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+        >
+          <span className="theme-toggle__icon" aria-hidden="true">{theme === 'dark' ? '☼' : '☾'}</span>
+          <span>{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>
+          <span className={`theme-toggle__switch${theme === 'dark' ? ' theme-toggle__switch--on' : ''}`} aria-hidden="true">
+            <span />
+          </span>
+        </button>
       </aside>
 
       <main className="main-content" id="top">

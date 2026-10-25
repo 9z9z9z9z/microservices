@@ -1,214 +1,347 @@
+"""API службы оповещений оборудования.
+
+Параметры БД берутся исключительно из окружения. В учебном развёртывании
+схема создаётся через Base.metadata.create_all; для эксплуатации нужна Alembic.
+"""
+
 import os
+from contextlib import asynccontextmanager
+from datetime import datetime
 from time import perf_counter
-from typing import Literal, Optional
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, status, Query, Response, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
+from sqlalchemy import (
+    DateTime,
+    Index,
+    String,
+    create_engine,
+    func,
+    select,
+    text,
+)
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "0.1.0")
-app = FastAPI(title=SERVICE_NAME, version=SERVICE_VERSION)
+ROOT_PATH = os.getenv("ROOT_PATH", "/api")
+
+
+def database_url_from_environment() -> str | URL:
+    """Build a connection URL from environment variables, supporting URL-escaped passwords."""
+    explicit_url = os.getenv("DATABASE_URL")
+    if explicit_url:
+        return explicit_url
+
+    names = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
+    missing = [name for name in names if not os.getenv(name)]
+    if missing:
+        raise RuntimeError(
+            "Database configuration is missing from environment: " + ", ".join(missing)
+        )
+
+    return URL.create(
+        drivername="postgresql+psycopg",
+        username=os.environ["DB_USER"],
+        password=os.environ["DB_PASSWORD"],
+        host=os.environ["DB_HOST"],
+        port=int(os.environ["DB_PORT"]),
+        database=os.environ["DB_NAME"],
+    )
+
+
+DATABASE_URL = database_url_from_environment()
+_db_url = make_url(DATABASE_URL) if isinstance(DATABASE_URL, str) else DATABASE_URL
+_engine_options: dict = {"pool_pre_ping": True}
+if _db_url.get_backend_name() == "sqlite":
+    _engine_options["connect_args"] = {"check_same_thread": False}
+    if _db_url.database in (None, "", ":memory:"):
+        _engine_options["poolclass"] = StaticPool
+
+engine = create_engine(DATABASE_URL, **_engine_options)
+SessionLocal = sessionmaker(bind=engine, class_=Session, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class AlertRecord(Base):
+    """SQLAlchemy representation of a domain alert."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        # A database-level guard against duplicate open alerts, including races.
+        Index(
+            "uq_open_alert_code_description",
+            "alert_code",
+            "description",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+            sqlite_where=text("status = 'open'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    alert_code: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    description: Mapped[str] = mapped_column(String(40), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class AlertCreate(BaseModel):
-    alert_code: str = Field(min_length=1)                   # Код угрозы
-    description: str = Field(min_length=2, max_length=40)   # Описание угрозы
-    severity: Literal["warning", "critical"]                # Уровень угрозы
+    alert_code: str = Field(min_length=1)
+    description: str = Field(min_length=2, max_length=40)
+    severity: Literal["warning", "critical"]
+
 
 class AlertPatch(BaseModel):
-    description: Optional[str] = Field(
-        default=None,
-        min_length=2,
-        max_length=40,
-    )
-    severity: Optional[Literal["warning", "critical"]] = None
-    status: Optional[Literal["open", "acknowledged"]] = None
+    description: str | None = Field(default=None, min_length=2, max_length=40)
+    severity: Literal["warning", "critical"] | None = None
+    status: Literal["open", "acknowledged"] | None = None
+
 
 class Alert(AlertCreate):
     id: str
     status: Literal["open", "acknowledged"] = "open"
 
 
-store: dict[str, Alert] = {
-    "alert-001": Alert(
-        id="alert-001",
-        alert_code="press-07",
-        description="TEMP_HIGH",
-        severity="critical",
+def get_db():
+    """Yield one request-scoped session; roll back any failed request transaction."""
+    db = SessionLocal()
+    try:
+        yield db
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def as_dto(record: AlertRecord) -> Alert:
+    return Alert(
+        id=record.id,
+        alert_code=record.alert_code,
+        description=record.description,
+        severity=record.severity,
+        status=record.status,
     )
-}
 
 
-@app.get("/health")
+def initialize_database() -> None:
+    """Create the lab schema and insert examples only when the table is empty."""
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        with db.begin():
+            exists = db.scalar(select(AlertRecord.id).limit(1))
+            if exists is None:
+                db.add_all(
+                    [
+                        AlertRecord(
+                            id="alert-001",
+                            alert_code="press-07",
+                            description="TEMP_HIGH",
+                            severity="critical",
+                            status="open",
+                        ),
+                        AlertRecord(
+                            id="alert-002",
+                            alert_code="flow-02",
+                            description="FLOW_LOW",
+                            severity="warning",
+                            status="acknowledged",
+                        ),
+                    ]
+                )
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    initialize_database()
+    yield
+
+
+app = FastAPI(
+    title=SERVICE_NAME,
+    version=SERVICE_VERSION,
+    root_path=ROOT_PATH,
+    lifespan=lifespan,
+)
+
+
+@app.get("/health/live", tags=["health"])
+def health_live() -> dict[str, str]:
+    """Liveness probe: deliberately does not connect to PostgreSQL."""
+    return {"status": "ok", "service": SERVICE_NAME, "version": SERVICE_VERSION}
+
+
+@app.get("/health/ready", tags=["health"])
+def health_ready(db: DbSession) -> dict[str, str]:
+    """Readiness probe: succeeds only when the configured database responds."""
+    try:
+        db.execute(select(1))
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Database is not ready") from exc
+    return {"status": "ready", "database": "ok"}
+
+
+@app.get("/health", tags=["health"])
 def health() -> dict[str, str]:
+    # Kept for compatibility with the ЛР № 2 API.
     return {"status": "ok", "service": SERVICE_NAME, "version": SERVICE_VERSION}
 
 
 @app.get("/alerts", response_model=list[Alert], tags=["alerts"])
 def list_alerts(
-    alert_code: Optional[str] = Query(None, min_length=1),
-    desc: Optional[str] = Query(
-        None,
-        alias="description",
-        min_length=2,
-        max_length=40,
-    ),
-    status: Optional[Literal["open", "acknowledged"]] = Query(None),
+    db: DbSession,
+    alert_code: str | None = Query(None, min_length=1),
+    description: str | None = Query(None, min_length=2, max_length=40),
+    status_filter: Literal["open", "acknowledged"] | None = Query(None, alias="status"),
 ) -> list[Alert]:
-    all_alerts = list(store.values())
-
-    # Собираем переданные фильтры.
-    filters: list[tuple[str, str]] = []
-
+    # Apply all supplied filters in SQL, preserving the Lab 2 error semantics.
+    predicates = []
     if alert_code is not None:
-        filters.append(("alert_code", alert_code))
-    if desc is not None:
-        filters.append(("description", desc))
-    if status is not None:
-        filters.append(("status", status))
-    if not filters:
-        return all_alerts
+        predicates.append(AlertRecord.alert_code == alert_code)
+    if description is not None:
+        predicates.append(AlertRecord.description == description)
+    if status_filter is not None:
+        predicates.append(AlertRecord.status == status_filter)
 
-    # Применяем все фильтры одновременно.
-    alerts = all_alerts
+    stmt = select(AlertRecord).order_by(AlertRecord.created_at, AlertRecord.id)
+    if predicates:
+        stmt = stmt.where(*predicates)
+    records = list(db.scalars(stmt).all())
 
-    for field, value in filters:
-        alerts = [
-            alert
-            for alert in alerts
-            if getattr(alert, field) == value
-        ]
+    # An unfiltered empty collection remains 200 with [] as in Lab 2.
+    if not predicates:
+        return [as_dto(record) for record in records]
+    if records:
+        return [as_dto(record) for record in records]
 
-    if not alerts:
-        # Проверяем, существует ли совпадение
-        # для каждого фильтра по отдельности.
-        individual_matches = all(
-            any(
-                getattr(alert, field) == value
-                for alert in all_alerts
-            )
-            for field, value in filters
-        )
-
-        # Если фильтры по отдельности подходят,
-        # но вместе не дают результатов, это конфликт.
-        if len(filters) > 1 and individual_matches:
-            raise HTTPException(
-                status_code=400,
-                detail="Filters are contradictory",
-            )
-
-        raise HTTPException(
-            status_code=404,
-            detail="Alerts not found",
-        )
-
-    return alerts
+    individual_matches = [
+        db.scalar(select(AlertRecord.id).where(predicate).limit(1)) is not None
+        for predicate in predicates
+    ]
+    if len(predicates) > 1 and all(individual_matches):
+        raise HTTPException(status_code=400, detail="Filters are contradictory")
+    raise HTTPException(status_code=404, detail="Alerts not found")
 
 
-@app.get("/alerts/{alert_id}", response_model=Alert)
-def get_alert(alert_id: str) -> Alert:
-    if alert_id not in store:
+@app.get("/alerts/{alert_id}", response_model=Alert, tags=["alerts"])
+def get_alert(alert_id: str, db: DbSession) -> Alert:
+    record = db.get(AlertRecord, alert_id)
+    if record is None:
         raise HTTPException(status_code=404, detail="Alert not found")
-    return store[alert_id]
+    return as_dto(record)
 
-@app.post("/alerts/delete_alert/{alert_id}", status_code=status.HTTP_200_OK)
-def delete_alert(alert_id: str) -> None:
-    if alert_id not in store:
-        raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
 
-    del store[alert_id]
+@app.post("/alerts/delete_alert/{alert_id}", status_code=status.HTTP_200_OK, tags=["alerts"])
+def delete_alert(alert_id: str, db: DbSession) -> None:
+    with db.begin():
+        record = db.get(AlertRecord, alert_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
+        db.delete(record)
 
-@app.patch("/alerts/{alert_id}", response_model=Alert)
-def patch_alert(alert_id: str, payload: AlertPatch) -> Alert:
-    if not alert_id:
-        raise HTTPException(
-            status_code=422,
-            detail="Empty alert id"
-        )
 
-    alert = store.get(alert_id)
-
-    if alert is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Alert {alert_id} not found",
-        )
-
+@app.patch("/alerts/{alert_id}", response_model=Alert, tags=["alerts"])
+def patch_alert(alert_id: str, payload: AlertPatch, db: DbSession) -> Alert:
     changes = payload.model_dump(exclude_unset=True)
-
     if not changes:
-        raise HTTPException(
-            status_code=400,
-            detail="At least one field is required",
-        )
+        raise HTTPException(status_code=400, detail="At least one field is required")
+    if any(value is None for value in changes.values()):
+        raise HTTPException(status_code=422, detail="Fields cannot be null")
 
-    if (alert.status == "acknowledged" and changes.get("status") == "open"):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot reopen an acknowledged alert",
-        )
+    with db.begin():
+        record = db.get(AlertRecord, alert_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
 
-    updated = alert.model_copy(update=changes)
-    if updated == store[alert_id]:
-        raise HTTPException(
-            status_code=409,
-            detail="Current alert and updated are equal"
-        )
+        if record.status == "acknowledged" and changes.get("status") == "open":
+            raise HTTPException(status_code=409, detail="Cannot reopen an acknowledged alert")
 
-    store[alert_id] = updated
+        if all(getattr(record, field) == value for field, value in changes.items()):
+            raise HTTPException(status_code=409, detail="Current alert and updated are equal")
+
+        for field, value in changes.items():
+            setattr(record, field, value)
+        db.flush()
+        updated = as_dto(record)
     return updated
 
-"""
-Создаём тревогу, попытка создания дубликата кидает 422
-"""
-@app.post("/alerts",response_model=Alert, status_code=status.HTTP_201_CREATED)
-def create_alert(payload: AlertCreate,
-                 response: Response) -> Alert:
-    for alert in store.values():
-        if (alert.alert_code == payload.alert_code
-            and alert.description == payload.description
-            and alert.status == "open"):
-            raise HTTPException(
-                status_code=409,
-                detail="Open alert with this code already exists",
+
+@app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED, tags=["alerts"])
+def create_alert(payload: AlertCreate, response: Response, request: Request, db: DbSession) -> Alert:
+    try:
+        with db.begin():
+            duplicate_id = db.scalar(
+                select(AlertRecord.id).where(
+                    AlertRecord.alert_code == payload.alert_code,
+                    AlertRecord.description == payload.description,
+                    AlertRecord.status == "open",
+                ).limit(1)
             )
+            if duplicate_id is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Open alert with this code already exists",
+                )
 
-    alert_id = str(uuid4())
-    alert = Alert(
-        id=alert_id,
-        alert_code=payload.alert_code,
-        description=payload.description,
-        severity=payload.severity,
-        status="open",
-    )
-
-    store[alert_id] = alert
-    response.headers["Location"] = f"/alerts/{alert.id}"
-    return alert
-
-
-"""
-Подтверждаем запущенную тревогу, повторный запуск кидает 409
-"""
-@app.post("/alerts/{alert_id}/acknowledge", response_model=Alert)
-def acknowledge_alert(alert_id: str) -> Alert:
-    if alert_id not in store:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Alert with {alert_id} code not found"
-        )
-
-    alert = store[alert_id]
-    if alert.status == "acknowledged":
+            record = AlertRecord(
+                id=str(uuid4()),
+                alert_code=payload.alert_code,
+                description=payload.description,
+                severity=payload.severity,
+                status="open",
+            )
+            db.add(record)
+            db.flush()
+            created = as_dto(record)
+    except IntegrityError as exc:
+        # Covers two concurrent requests that both passed the pre-check.
+        db.rollback()
         raise HTTPException(
             status_code=409,
-            detail=f"Alert {alert_id} is already acknowledged"
-        )
+            detail="Open alert with this code already exists",
+        ) from exc
 
-    alert.status = "acknowledged"
-    return alert
+    # When called through the /api reverse-proxy prefix, return a usable public URI.
+    public_prefix = request.headers.get("X-Forwarded-Prefix", "").rstrip("/")
+    response.headers["Location"] = f"{public_prefix}/alerts/{created.id}"
+    return created
+
+
+@app.post("/alerts/{alert_id}/acknowledge", response_model=Alert, tags=["alerts"])
+def acknowledge_alert(alert_id: str, db: DbSession) -> Alert:
+    with db.begin():
+        record = db.get(AlertRecord, alert_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Alert with {alert_id} code not found",
+            )
+        if record.status == "acknowledged":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Alert {alert_id} is already acknowledged",
+            )
+        record.status = "acknowledged"
+        db.flush()
+        updated = as_dto(record)
+    return updated
+
 
 @app.middleware("http")
 async def add_diagnostic_headers(request: Request, call_next):
@@ -216,6 +349,5 @@ async def add_diagnostic_headers(request: Request, call_next):
     started = perf_counter()
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
-    response.headers["X-Process-Time-ms"] = (f"{(perf_counter() - started) * 1000:.2f}")
+    response.headers["X-Process-Time-ms"] = f"{(perf_counter() - started) * 1000:.2f}"
     return response
-# END
