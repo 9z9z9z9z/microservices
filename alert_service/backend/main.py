@@ -29,7 +29,6 @@ from sqlalchemy.pool import StaticPool
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "0.1.0")
-ROOT_PATH = os.getenv("ROOT_PATH", "/api")
 
 
 def database_url_from_environment() -> str | URL:
@@ -175,7 +174,6 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=SERVICE_NAME,
     version=SERVICE_VERSION,
-    root_path=ROOT_PATH,
     lifespan=lifespan,
 )
 
