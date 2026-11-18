@@ -106,7 +106,7 @@ SQLAlchemy ORM создаёт таблицу `alerts` и индексы чере
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-pytest -q
+python -m pytest -q
 ```
 
 Тесты используют in-memory SQLite через `DATABASE_URL` и не требуют запущенного PostgreSQL. В Docker Compose приложение использует PostgreSQL.
