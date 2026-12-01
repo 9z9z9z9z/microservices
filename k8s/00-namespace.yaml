@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: msa-v3-rolyan
+  labels:
+    course: msa
+    lab: lab4
+    app.kubernetes.io/part-of: alert-service

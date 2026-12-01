@@ -1,0 +1,47 @@
+# Конфигурация Nginx gateway. Отличие от Docker Compose версии: вместо
+# встроенного DNS Docker (127.0.0.11) используется CoreDNS кластера,
+# upstream-имена — DNS-имена Service в namespace msa-v3-rolyan.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proxy-config
+  namespace: msa-v3-rolyan
+  labels:
+    app.kubernetes.io/part-of: alert-service
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+
+        # CoreDNS кластера: variable-based proxy_pass откладывает резолв
+        # имени до прихода запроса и переживает пересоздание Pod.
+        resolver kube-dns.kube-system valid=10s ipv6=off;
+
+        location = /api {
+            return 308 /api/;
+        }
+
+        # Публичный /api/alerts переписывается в /alerts перед FastAPI.
+        location /api/ {
+            set $backend_upstream backend;
+            rewrite ^/api/(.*)$ /$1 break;
+            proxy_pass http://$backend_upstream:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Prefix /api;
+        }
+
+        location / {
+            set $frontend_upstream frontend;
+            proxy_pass http://$frontend_upstream:80;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+    }
