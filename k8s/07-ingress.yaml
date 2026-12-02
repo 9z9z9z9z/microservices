@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: app
-  namespace: msa-v3-rolyan
+  namespace: msa-v3-9z9z9z9z
   labels:
     app.kubernetes.io/part-of: alert-service
 spec:

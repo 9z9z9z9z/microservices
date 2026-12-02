@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: backend
-  namespace: msa-v3-rolyan
+  namespace: msa-v3-9z9z9z9z
   labels:
     app.kubernetes.io/name: backend
     app.kubernetes.io/part-of: alert-service
@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: docker.io/rolyan293/alert-service-backend:1.0.0
+          image: docker.io/9z9z9z9z/alert-service-backend:1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -54,7 +54,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: backend
-  namespace: msa-v3-rolyan
+  namespace: msa-v3-9z9z9z9z
   labels:
     app.kubernetes.io/name: backend
     app.kubernetes.io/part-of: alert-service

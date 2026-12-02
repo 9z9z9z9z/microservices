@@ -1,7 +1,7 @@
 # Несекретная конфигурация приложения.
 # Secret db-secret создаётся отдельной интерактивной командой и в Git не хранится:
 #   read -s DB_PASSWORD
-#   kubectl -n msa-v3-rolyan create secret generic db-secret \
+#   kubectl -n msa-v3-9z9z9z9z create secret generic db-secret \
 #     --from-literal=POSTGRES_PASSWORD="$DB_PASSWORD" \
 #     --dry-run=client -o yaml | kubectl apply -f -
 #   unset DB_PASSWORD
@@ -9,7 +9,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: app-config
-  namespace: msa-v3-rolyan
+  namespace: msa-v3-9z9z9z9z
   labels:
     app.kubernetes.io/part-of: alert-service
 data:
