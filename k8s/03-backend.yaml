@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: docker.io/9z9z9z9z/alert-service-backend:1.0.0
+          image: docker.io/9z9z9z9z/alert-service-backend:5.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

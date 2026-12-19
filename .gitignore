@@ -31,6 +31,13 @@ coverage.xml
 .ruff_cache/
 .hypothesis/
 
+# Generated (frontend build artifacts from ЛР2).
+# Исключение: сгенерированный gRPC-код коммитим — Dockerfile копирует его
+# как есть (COPY generated/), не запуская protoc при сборке.
+*generated/
+!alert_service/grpc_service/generated/
+!alert_service/rest_facade/generated/
+
 
 # ==========================================
 # Frontend: Node.js, React, Vite

@@ -63,6 +63,48 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  notice-grpc:
+    build:
+      context: ./alert_service/grpc_service
+      dockerfile: Dockerfile
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TEST_DELAY_MS: "0"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "50051"
+    networks:
+      - data
+    restart: unless-stopped
+
+  rest-facade:
+    build:
+      context: ./alert_service/rest_facade
+      dockerfile: Dockerfile
+    environment:
+      GRPC_TARGET: notice-grpc:50051
+      GRPC_DEADLINE: "0.3"
+    depends_on:
+      - notice-grpc
+    expose:
+      - "8000"
+    networks:
+      - edge
+      - data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
   proxy:
     build:
       context: ./alert_service/proxy
@@ -73,6 +115,8 @@ services:
       frontend:
         condition: service_healthy
       backend:
+        condition: service_healthy
+      rest-facade:
         condition: service_healthy
     networks:
       - edge

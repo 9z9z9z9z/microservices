@@ -1,0 +1,73 @@
+# ЛР №5: gRPC-сервис оповещений (вариант 3). Данные — в общей PostgreSQL
+# (таблица alerts), отдельная база не создаётся.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notice-grpc
+  namespace: msa-v3-9z9z9z9z
+  labels:
+    app.kubernetes.io/name: notice-grpc
+    app.kubernetes.io/part-of: alert-service
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: notice-grpc
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: notice-grpc
+        app.kubernetes.io/part-of: alert-service
+    spec:
+      containers:
+        - name: grpc
+          image: docker.io/9z9z9z9z/alert-service-grpc:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 50051
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-secret
+                  key: POSTGRES_PASSWORD
+            # Искусственная задержка для эксперимента с deadline
+            # (только учебное окружение). 0 — выключена.
+            - name: TEST_DELAY_MS
+              value: "0"
+          readinessProbe:
+            grpc: {port: 50051, service: ""}
+            periodSeconds: 5
+          livenessProbe:
+            grpc: {port: 50051, service: ""}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notice-grpc
+  namespace: msa-v3-9z9z9z9z
+  labels:
+    app.kubernetes.io/name: notice-grpc
+    app.kubernetes.io/part-of: alert-service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: notice-grpc
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc

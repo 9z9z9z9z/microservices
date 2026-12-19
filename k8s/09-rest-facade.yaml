@@ -1,0 +1,68 @@
+# ЛР №5: REST-фасад поверх gRPC NoticeService. Обращается к gRPC-сервису
+# через Kubernetes Service notice-grpc:50051, задаёт deadline варианта (0.3 s)
+# и ограниченный retry только для безопасного чтения GetNotice.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rest-facade
+  namespace: msa-v3-9z9z9z9z
+  labels:
+    app.kubernetes.io/name: rest-facade
+    app.kubernetes.io/part-of: alert-service
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rest-facade
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rest-facade
+        app.kubernetes.io/part-of: alert-service
+    spec:
+      containers:
+        - name: facade
+          image: docker.io/9z9z9z9z/alert-service-facade:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: GRPC_TARGET
+              value: "notice-grpc:50051"
+            # Deadline варианта 3 — 300 мс на RPC.
+            - name: GRPC_DEADLINE
+              value: "0.3"
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rest-facade
+  namespace: msa-v3-9z9z9z9z
+  labels:
+    app.kubernetes.io/name: rest-facade
+    app.kubernetes.io/part-of: alert-service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: rest-facade
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

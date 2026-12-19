@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package notices.v1;
+
+// Вариант 3: оповещения об обслуживании.
+// GetNotice — безопасный RPC чтения (допускает retry),
+// AcknowledgeNotice — предметная операция изменения состояния (без retry).
+service NoticeService {
+  rpc GetNotice(GetNoticeRequest) returns (NoticeReply);
+  rpc AcknowledgeNotice(AcknowledgeNoticeRequest) returns (NoticeReply);
+}
+
+message GetNoticeRequest {
+  string id = 1;
+}
+
+message AcknowledgeNoticeRequest {
+  string id = 1;
+  // Предметная команда; единственное допустимое значение — "acknowledge".
+  string command = 2;
+}
+
+message NoticeReply {
+  string id = 1;
+  string alert_code = 2;
+  string description = 3;
+  string severity = 4;
+  string status = 5;
+  // Имя экземпляра (Pod), обработавшего запрос.
+  string instance = 6;
+}

@@ -1,6 +1,11 @@
 # Конфигурация Nginx gateway. Отличие от Docker Compose версии: вместо
 # встроенного DNS Docker (127.0.0.11) используется CoreDNS кластера,
 # upstream-имена — DNS-имена Service в namespace msa-v3-9z9z9z9z.
+#
+# ЛР №5: добавлен API-Gateway контур для версионированного REST API фасада:
+# HTTPS (443, самоподписанный сертификат из Secret gateway-tls), rate limiting
+# 10 r/s по IP (вариант 3), X-Request-ID ($request_id), тайм-ауты upstream.
+# Существующие пути frontend и /api/alerts под предметный лимит не попадают.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,9 +15,24 @@ metadata:
     app.kubernetes.io/part-of: alert-service
 data:
   default.conf: |
+    # ЛР №5: зона rate limiting предметного API (вариант 3 — 10 r/s).
+    limit_req_zone $binary_remote_addr zone=api_per_ip:10m rate=10r/s;
+
+    # Correlation ID: принять клиентский X-Request-ID, иначе сгенерировать.
+    map $http_x_request_id $req_id {
+        default $http_x_request_id;
+        "" $request_id;
+    }
+
+    # Формат лога с correlation ID для сквозной трассировки.
+    log_format gateway '$remote_addr - request_id=$req_id "$request" '
+                       '$status $request_time upstream=$upstream_addr';
+
     server {
         listen 80;
         server_name _;
+
+        access_log /var/log/nginx/access.log gateway;
 
         # CoreDNS кластера: variable-based proxy_pass откладывает резолв
         # имени до прихода запроса и переживает пересоздание Pod.
@@ -45,5 +65,37 @@ data:
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
+        }
+    }
+
+    server {
+        listen 443 ssl;
+        server_name alerts.lab.local;
+
+        # Самоподписанный сертификат учебного окружения (Secret gateway-tls).
+        ssl_certificate     /etc/nginx/tls/tls.crt;
+        ssl_certificate_key /etc/nginx/tls/tls.key;
+
+        access_log /var/log/nginx/access.log gateway;
+
+        resolver kube-dns.kube-system valid=10s ipv6=off;
+
+        # Версионированный предметный маршрут REST-фасада (ЛР №5).
+        # Фасад сам обслуживает путь /api/v1/..., rewrite не нужен.
+        location /api/v1/ {
+            limit_req zone=api_per_ip burst=5 nodelay;
+            limit_req_status 429;
+
+            proxy_connect_timeout 1s;
+            proxy_read_timeout 2s;
+
+            proxy_set_header Host $host;
+            # correlation ID: клиентский либо сгенерированный gateway.
+            proxy_set_header X-Request-ID $req_id;
+            proxy_set_header X-Forwarded-Proto $scheme;
+
+            set $facade_upstream rest-facade.msa-v3-9z9z9z9z.svc.cluster.local;
+            proxy_pass http://$facade_upstream:8000;
+            proxy_http_version 1.1;
         }
     }
