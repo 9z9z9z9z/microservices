@@ -24,10 +24,13 @@ spec:
       labels:
         app.kubernetes.io/name: rest-facade
         app.kubernetes.io/part-of: alert-service
+      annotations:
+        # ЛР №6: Alloy собирает логи только Pod с этой аннотацией.
+        observability.example/enabled: "true"
     spec:
       containers:
         - name: facade
-          image: docker.io/9z9z9z9z/alert-service-facade:1.0.0
+          image: docker.io/9z9z9z9z/alert-service-facade:1.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

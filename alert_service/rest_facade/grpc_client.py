@@ -12,7 +12,6 @@
 """
 
 import json
-import logging
 import os
 import sys
 import time
@@ -20,12 +19,12 @@ from pathlib import Path
 
 import grpc
 
+from observability import log_event
+
 sys.path.insert(0, str(Path(__file__).resolve().parent / "generated"))
 
 import notice_pb2 as pb2
 import notice_pb2_grpc as pb2_grpc
-
-log = logging.getLogger("rest-facade.grpc")
 
 GRPC_TARGET = os.getenv("GRPC_TARGET", "notice-grpc:50051")
 GRPC_DEADLINE = float(os.getenv("GRPC_DEADLINE", "0.3"))
@@ -65,21 +64,26 @@ def _call(rpc_name: str, request_id: str, invoke):
     try:
         reply = invoke()
     except grpc.RpcError as exc:
-        log.warning(
-            "rpc_method=%s request_id=%s grpc_code=%s elapsed_ms=%.2f target=%s",
-            rpc_name,
-            request_id,
-            exc.code().name,
-            (time.perf_counter() - started) * 1000,
-            GRPC_TARGET,
+        log_event(
+            level="error",
+            service="rest-facade",
+            event="grpc_call",
+            rpc_method=rpc_name,
+            request_id=request_id,
+            grpc_code=exc.code().name,
+            elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+            target=GRPC_TARGET,
         )
         raise
-    log.info(
-        "rpc_method=%s request_id=%s grpc_code=OK elapsed_ms=%.2f target=%s",
-        rpc_name,
-        request_id,
-        (time.perf_counter() - started) * 1000,
-        GRPC_TARGET,
+    log_event(
+        level="info",
+        service="rest-facade",
+        event="grpc_call",
+        rpc_method=rpc_name,
+        request_id=request_id,
+        grpc_code="OK",
+        elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+        target=GRPC_TARGET,
     )
     return reply
 

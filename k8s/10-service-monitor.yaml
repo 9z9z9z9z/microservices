@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rest-facade
+  namespace: msa-v3-9z9z9z9z
+  labels:
+    app.kubernetes.io/part-of: microservice-project
+spec:
+  namespaceSelector:
+    matchNames:
+      - msa-v3-9z9z9z9z
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rest-facade
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 5s

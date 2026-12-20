@@ -6,7 +6,6 @@ X-Request-ID в gRPC metadata, задаёт deadline каждому RPC и пр�
 gRPC status codes в согласованные HTTP-ответы.
 """
 
-import logging
 import time
 from uuid import uuid4
 
@@ -14,12 +13,7 @@ import grpc
 from fastapi import FastAPI, HTTPException, Request
 
 import grpc_client
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s %(message)s",
-)
-log = logging.getLogger("rest-facade")
+from observability import configure_observability, log_event
 
 # Согласованное преобразование gRPC status code -> HTTP code.
 STATUS_TO_HTTP = {
@@ -30,7 +24,12 @@ STATUS_TO_HTTP = {
     grpc.StatusCode.UNAVAILABLE: 503,
 }
 
-app = FastAPI(title="notice-rest-facade", version="1.0.0")
+app = FastAPI(title="notice-rest-facade", version="1.1.0")
+
+# ЛР №6: /metrics, счётчик/гистограмма/gauge и JSON-лог каждого запроса.
+# Заменяет прежний middleware add_request_id_header, чтобы один запрос
+# не измерялся дважды.
+configure_observability(app, service_name="rest-facade")
 
 
 def notice_to_dict(reply) -> dict:
@@ -52,13 +51,15 @@ def call_rpc(request: Request, rpc_method: str, invoke):
         reply = invoke(request_id)
     except grpc.RpcError as exc:
         code = exc.code()
-        log.warning(
-            "http_rpc=%s request_id=%s grpc_code=%s http_code=%s elapsed_ms=%.2f",
-            rpc_method,
-            request_id,
-            code.name,
-            STATUS_TO_HTTP.get(code, 502),
-            (time.perf_counter() - started) * 1000,
+        log_event(
+            level="error",
+            service="rest-facade",
+            event="http_rpc",
+            rpc_method=rpc_method,
+            request_id=request_id,
+            grpc_code=code.name,
+            http_code=STATUS_TO_HTTP.get(code, 502),
+            elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
         )
         raise HTTPException(
             status_code=STATUS_TO_HTTP.get(code, 502),
@@ -68,11 +69,15 @@ def call_rpc(request: Request, rpc_method: str, invoke):
                 "message": exc.details(),
             },
         ) from exc
-    log.info(
-        "http_rpc=%s request_id=%s grpc_code=OK http_code=200 elapsed_ms=%.2f",
-        rpc_method,
-        request_id,
-        (time.perf_counter() - started) * 1000,
+    log_event(
+        level="info",
+        service="rest-facade",
+        event="http_rpc",
+        rpc_method=rpc_method,
+        request_id=request_id,
+        grpc_code="OK",
+        http_code=200,
+        elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
     )
     return notice_to_dict(reply)
 
@@ -110,11 +115,3 @@ def acknowledge_notice(notice_id: str, request: Request) -> dict:
         "AcknowledgeNotice",
         lambda request_id: grpc_client.acknowledge_notice(notice_id, request_id),
     )
-
-
-@app.middleware("http")
-async def add_request_id_header(request: Request, call_next):
-    request_id = request.headers.get("x-request-id", str(uuid4()))
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    return response
