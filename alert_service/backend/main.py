@@ -4,7 +4,12 @@
 схема создаётся через Base.metadata.create_all; для эксплуатации нужна Alembic.
 """
 
+import json
+import logging
 import os
+import socket
+import sys
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from time import perf_counter
@@ -12,6 +17,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     DateTime,
@@ -29,6 +35,26 @@ from sqlalchemy.pool import StaticPool
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "0.1.0")
+
+
+def _json_logger() -> logging.Logger:
+    logger = logging.getLogger("backend.events")
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    return logger
+
+
+EVENT_LOGGER = _json_logger()
+
+
+def log_event(**fields) -> None:
+    """Одно структурированное JSON-событие в stdout контейнера (собирает Alloy)."""
+    EVENT_LOGGER.info(json.dumps({"timestamp": time.time(), **fields}, ensure_ascii=False))
+
 
 
 def database_url_from_environment() -> str | URL:
@@ -166,9 +192,27 @@ def initialize_database() -> None:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     initialize_database()
-    yield
+    # Producer создаётся один раз на весь процесс и закрывается при остановке.
+    # Если broker недоступен при старте, приложение продолжает работать,
+    # а публикация событий отвечает HTTP 503 до восстановления связи.
+    app.state.event_producer = None
+    app.state.kafka_required = bool(os.getenv("KAFKA_BOOTSTRAP_SERVERS"))
+    if app.state.kafka_required:
+        from alert_service.kafka_events.producer import KafkaEventProducer
+
+        producer = KafkaEventProducer.from_environment()
+        try:
+            await producer.start()
+            app.state.event_producer = producer
+        except Exception as exc:
+            log_event(message="kafka_producer_start_failed", error=str(exc))
+    try:
+        yield
+    finally:
+        if app.state.event_producer is not None:
+            await app.state.event_producer.stop()
 
 
 app = FastAPI(
@@ -280,8 +324,8 @@ def patch_alert(alert_id: str, payload: AlertPatch, db: DbSession) -> Alert:
     return updated
 
 
-@app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED, tags=["alerts"])
-def create_alert(payload: AlertCreate, response: Response, request: Request, db: DbSession) -> Alert:
+def _insert_alert(db: Session, payload: AlertCreate) -> Alert:
+    """Создать запись алерта в одной транзакции БД (выполняется в threadpool)."""
     try:
         with db.begin():
             duplicate_id = db.scalar(
@@ -314,6 +358,63 @@ def create_alert(payload: AlertCreate, response: Response, request: Request, db:
             status_code=409,
             detail="Open alert with this code already exists",
         ) from exc
+    return created
+
+
+@app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED, tags=["alerts"])
+async def create_alert(payload: AlertCreate, response: Response, request: Request, db: DbSession) -> Alert:
+    created = await run_in_threadpool(_insert_alert, db, payload)
+
+    # Событие публикуется только после успешного commit бизнес-перехода.
+    # Публикация обязательна: если broker недоступен, клиент получает 503.
+    # Запись в БД уже зафиксирована, а событие не опубликовано — это риск
+    # двойной записи, который в production снимает Transactional Outbox.
+    if getattr(request.app.state, "kafka_required", False):
+        from alert_service.kafka_events.contract import build_alert_created_event
+
+        correlation_id = (
+            request.headers.get("x-correlation-id")
+            or request.headers.get("x-request-id")
+            or str(uuid4())
+        )
+        producer = request.app.state.event_producer
+        if producer is None:
+            log_event(
+                message="event_publish_failed",
+                aggregate_id=created.alert_code,
+                correlation_id=correlation_id,
+                error="producer is not started",
+                pod=socket.gethostname(),
+            )
+            raise HTTPException(status_code=503, detail="Event broker is not available")
+        event = build_alert_created_event(
+            alert_id=created.id,
+            equipment_id=created.alert_code,
+            severity=created.severity,
+            status=created.status,
+            correlation_id=correlation_id,
+        )
+        try:
+            await producer.publish(event)
+        except Exception as exc:
+            log_event(
+                message="event_publish_failed",
+                event_id=str(event.event_id),
+                aggregate_id=event.aggregate_id,
+                correlation_id=correlation_id,
+                error=str(exc),
+                pod=socket.gethostname(),
+            )
+            raise HTTPException(status_code=503, detail="Event broker is not available") from exc
+        log_event(
+            message="event_published",
+            event_id=str(event.event_id),
+            event_type=event.event_type,
+            aggregate_id=event.aggregate_id,
+            correlation_id=correlation_id,
+            topic=producer.topic,
+            pod=socket.gethostname(),
+        )
 
     # When called through the /api reverse-proxy prefix, return a usable public URI.
     public_prefix = request.headers.get("X-Forwarded-Prefix", "").rstrip("/")

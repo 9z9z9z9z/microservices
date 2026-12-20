@@ -1,0 +1,60 @@
+# Минимальные сетевые правила для worker (ЛР 7): только DNS, Kafka и PostgreSQL
+# на egress, и только Prometheus из namespace monitoring на ingress metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-event-worker-egress
+  namespace: msa-v3-9z9z9z9z
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-event-worker
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kafka
+          podSelector:
+            matchLabels:
+              strimzi.io/cluster: lab-kafka
+      ports:
+        - protocol: TCP
+          port: 9092
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: db
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-event-worker-metrics-ingress
+  namespace: msa-v3-9z9z9z9z
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-event-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8001

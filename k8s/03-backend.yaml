@@ -21,10 +21,13 @@ spec:
       labels:
         app.kubernetes.io/name: backend
         app.kubernetes.io/part-of: alert-service
+      annotations:
+        # Alloy (ЛР 6) собирает stdout Pod с этой аннотацией в Loki.
+        observability.example/enabled: "true"
     spec:
       containers:
         - name: backend
-          image: docker.io/9z9z9z9z/alert-service-backend:5.0.0
+          image: docker.io/9z9z9z9z/alert-service-backend:6.0.1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -38,6 +41,10 @@ spec:
                 secretKeyRef:
                   name: db-secret
                   key: POSTGRES_PASSWORD
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: maintenance.events
           readinessProbe:
             httpGet: {path: /health/ready, port: http}
             periodSeconds: 5

@@ -75,6 +75,7 @@ pnpm-debug.log*
 
 # Certificates and private keys
 .certs/
+certs/
 *.key
 
 

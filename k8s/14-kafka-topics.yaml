@@ -1,0 +1,33 @@
+# Вариант 3 (оповещения): основной topic maintenance.events, 3 partitions,
+# key = equipment_id (alert_code), чтобы события одной единицы оборудования
+# сохраняли порядок внутри одной partition.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: maintenance.events
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: lab-kafka
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 3600000
+    cleanup.policy: delete
+---
+# Dead Letter Queue: сюда consumer складывает невалидные envelope.
+# Одна partition достаточна: DLQ — редкий поток, порядок важнее параллелизма.
+# Retention 24 часа — время на анализ и контролируемый replay.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: maintenance.events-dlq
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: lab-kafka
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 86400000
+    cleanup.policy: delete
