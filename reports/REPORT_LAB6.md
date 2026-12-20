@@ -22,6 +22,8 @@
 
 ## Схема потоков метрик и логов
 
+![Архитектура ЛР6](../imgs/lab6_architecture.png)
+
 ```
 HTTP-клиент ──HTTPS──► Nginx gateway (proxy :443, rate limit 10 r/s, X-Request-ID)
                           │ /api/v1/
