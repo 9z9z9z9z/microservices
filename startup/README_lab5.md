@@ -1,5 +1,24 @@
 # Лабораторная работа № 5 — gRPC, REST facade и API Gateway
 
+Ветка lab5-v2 создаётся от lab4-v2. Предыдущие манифесты, frontend/backend и PostgreSQL
+остаются в репозитории и не заменяются.
+
+## 0. Получение ветки lab5-v2
+
+На Linux Mint и отдельно внутри Ubuntu VM перейти в корень соответствующей локальной копии
+репозитория и выполнить:
+
+~~~bash
+git fetch origin
+git switch lab5-v2 || git switch --track -c lab5-v2 origin/lab5-v2
+git pull --ff-only origin lab5-v2
+git branch --show-current
+git status --short
+~~~
+
+Последняя команда выбора ветки должна показать lab5-v2. Не удалять и не добавлять в Git
+локальные сертификаты, .env, kubeconfig или другие секреты.
+
 Ветка: lab5-v2.  
 Вариант: 3 — оповещения об обслуживании оборудования.  
 Сущность: Notice (существующая таблица PostgreSQL alerts).  
