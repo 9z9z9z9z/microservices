@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lab5-api
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/name: lab5-api
+    app.kubernetes.io/part-of: maintenance-alerts
+    lab: lab5
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - alerts.lab.local
+      secretName: alerts-lab-local-tls
+  rules:
+    - host: alerts.lab.local
+      http:
+        paths:
+          - path: /api/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: lab5-gateway
+                port:
+                  number: 80

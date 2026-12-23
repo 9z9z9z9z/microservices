@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domain-grpc
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/name: domain-grpc
+    app.kubernetes.io/part-of: maintenance-alerts
+    lab: lab5
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: domain-grpc
+  template:
+    metadata:
+      labels:
+        app: domain-grpc
+        app.kubernetes.io/name: domain-grpc
+        app.kubernetes.io/part-of: maintenance-alerts
+        lab: lab5
+    spec:
+      containers:
+        - name: grpc
+          image: docker.io/9z9z9z9z/maintenance-alert-grpc:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 50051
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-secret
+                  key: POSTGRES_PASSWORD
+            - name: GRPC_PORT
+              value: "50051"
+            - name: TEST_DELAY_MS
+              value: "0"
+            - name: TEST_FAIL_GET_ATTEMPTS
+              value: "0"
+          startupProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domain-grpc
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/name: domain-grpc
+    app.kubernetes.io/part-of: maintenance-alerts
+    lab: lab5
+spec:
+  type: ClusterIP
+  selector:
+    app: domain-grpc
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+      protocol: TCP

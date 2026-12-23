@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package alerts.v1;
+
+service NoticeService {
+  // Safe, read-only RPC. This is the only method with a retry policy.
+  rpc GetNotice(GetNoticeRequest) returns (NoticeReply);
+
+  // State-changing RPC. It must not be automatically retried.
+  rpc AcknowledgeNotice(AcknowledgeNoticeRequest) returns (NoticeReply);
+}
+
+message GetNoticeRequest {
+  string id = 1;
+}
+
+message AcknowledgeNoticeRequest {
+  string id = 1;
+}
+
+message NoticeReply {
+  string id = 1;
+  string alert_code = 2;
+  string description = 3;
+  string severity = 4;
+  string status = 5;
+  string instance = 6;
+}
