@@ -202,6 +202,19 @@ kubectl get endpointslices -n msa-v3-drlivsie
 В gRPC Deployment используются существующие ConfigMap app-config и Secret db-secret:
 новая БД не создаётся.
 
+**Проверка DNS-адреса CoreDNS для Nginx Gateway.** В текущей конфигурации задан resolver
+10.43.0.10 (стандартный Service IP kube-dns в k3s с service CIDR по умолчанию).
+Перед применением проверь фактический адрес:
+
+~~~bash
+kubectl get service kube-dns -n kube-system -o wide
+~~~
+
+Если ClusterIP отличается от 10.43.0.10, замени директиву resolver в
+`k8s/lab5/gateway-config.yaml` на фактический ClusterIP до применения манифестов.
+Nginx использует отложенное DNS-разрешение upstream, поэтому запуск Gateway не зависит
+от того, успел ли REST facade уже зарегистрироваться в DNS.
+
 ## 7. Прямой gRPC вызов и reflection
 
 Reflection позволяет grpcurl получить список сервисов и описание контракта:
