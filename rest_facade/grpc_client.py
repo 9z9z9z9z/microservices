@@ -1,6 +1,5 @@
-"""gRPC client. Retry is configured only for the safe GetNotice RPC."""
+"""gRPC client with a shared deadline and bounded retry for safe reads only."""
 
-import json
 import logging
 import os
 import time
@@ -15,37 +14,13 @@ logger = logging.getLogger("rest-facade.grpc")
 TARGET = os.getenv("GRPC_TARGET", "domain-grpc:50051")
 DEADLINE = float(os.getenv("GRPC_DEADLINE", "0.3"))
 MAX_ATTEMPTS = 3
+INITIAL_BACKOFF_SECONDS = 0.05
+MAX_BACKOFF_SECONDS = 0.10
 
-SERVICE_CONFIG = {
-    "methodConfig": [
-        {
-            "name": [
-                {
-                    "service": "alerts.v1.NoticeService",
-                    "method": "GetNotice",
-                }
-            ],
-            "timeout": f"{DEADLINE:.3f}s",
-            "retryPolicy": {
-                "maxAttempts": MAX_ATTEMPTS,
-                "initialBackoff": "0.05s",
-                "maxBackoff": "0.10s",
-                "backoffMultiplier": 2.0,
-                "retryableStatusCodes": ["UNAVAILABLE"],
-            },
-        }
-    ]
-}
-
-channel = grpc.insecure_channel(
-    TARGET,
-    options=(
-        ("grpc.enable_retries", 1),
-        ("grpc.service_config", json.dumps(SERVICE_CONFIG)),
-    ),
-)
+# Enforce one end-to-end deadline explicitly. Do not install a channel-level
+# Service Config that can override the per-call timeout.
+channel = grpc.insecure_channel(TARGET)
 stub = pb2_grpc.NoticeServiceStub(channel)
-
 
 
 def _reply_to_dict(reply) -> dict[str, str]:
@@ -60,40 +35,80 @@ def _reply_to_dict(reply) -> dict[str, str]:
 
 
 def _invoke(method_name: str, call, request, request_id: str) -> dict[str, str]:
-    started = time.perf_counter()
-    try:
-        reply = call(
-            request,
-            timeout=DEADLINE,
-            metadata=(("x-request-id", request_id),),
-        )
-    except grpc.RpcError as exc:
-        elapsed_ms = (time.perf_counter() - started) * 1000
-        code = exc.code().name if exc.code() else "UNKNOWN"
-        logger.warning(
-            "request_id=%s rpc_method=%s grpc_code=%s elapsed_ms=%.2f "
-            "target=%s retry_max_attempts=%s",
+    started = time.monotonic()
+    deadline_at = started + DEADLINE
+    max_attempts = MAX_ATTEMPTS if method_name == "GetNotice" else 1
+    backoff = INITIAL_BACKOFF_SECONDS
+
+    for attempt in range(1, max_attempts + 1):
+        remaining = deadline_at - time.monotonic()
+        if remaining <= 0:
+            logger.warning(
+                "request_id=%s rpc_method=%s grpc_code=DEADLINE_EXCEEDED "
+                "elapsed_ms=%.2f target=%s attempts=%s",
+                request_id,
+                method_name,
+                (time.monotonic() - started) * 1000,
+                TARGET,
+                attempt - 1,
+            )
+            raise TimeoutError("gRPC overall deadline exceeded before retry")
+
+        try:
+            reply = call(
+                request,
+                timeout=remaining,
+                metadata=(("x-request-id", request_id),),
+            )
+        except grpc.RpcError as exc:
+            code = exc.code()
+            can_retry = (
+                method_name == "GetNotice"
+                and code == grpc.StatusCode.UNAVAILABLE
+                and attempt < max_attempts
+            )
+            remaining = deadline_at - time.monotonic()
+            if can_retry and remaining > backoff:
+                logger.warning(
+                    "request_id=%s rpc_method=%s grpc_code=%s attempt=%s/%s "
+                    "retry_in_ms=%.0f elapsed_ms=%.2f",
+                    request_id,
+                    method_name,
+                    code.name,
+                    attempt,
+                    max_attempts,
+                    backoff * 1000,
+                    (time.monotonic() - started) * 1000,
+                )
+                time.sleep(backoff)
+                backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+                continue
+
+            logger.warning(
+                "request_id=%s rpc_method=%s grpc_code=%s elapsed_ms=%.2f "
+                "target=%s attempts=%s",
+                request_id,
+                method_name,
+                code.name if code else "UNKNOWN",
+                (time.monotonic() - started) * 1000,
+                TARGET,
+                attempt,
+            )
+            raise
+
+        logger.info(
+            "request_id=%s rpc_method=%s grpc_code=OK elapsed_ms=%.2f "
+            "instance=%s target=%s attempts=%s",
             request_id,
             method_name,
-            code,
-            elapsed_ms,
+            (time.monotonic() - started) * 1000,
+            reply.instance,
             TARGET,
-            MAX_ATTEMPTS if method_name == "GetNotice" else 1,
+            attempt,
         )
-        raise
+        return _reply_to_dict(reply)
 
-    elapsed_ms = (time.perf_counter() - started) * 1000
-    logger.info(
-        "request_id=%s rpc_method=%s grpc_code=OK elapsed_ms=%.2f "
-        "instance=%s target=%s retry_max_attempts=%s",
-        request_id,
-        method_name,
-        elapsed_ms,
-        reply.instance,
-        TARGET,
-        MAX_ATTEMPTS if method_name == "GetNotice" else 1,
-    )
-    return _reply_to_dict(reply)
+    raise RuntimeError("gRPC invocation exited without a result")
 
 
 def get_notice(notice_id: str, request_id: str) -> dict[str, str]:
@@ -106,7 +121,7 @@ def get_notice(notice_id: str, request_id: str) -> dict[str, str]:
 
 
 def acknowledge_notice(notice_id: str, request_id: str) -> dict[str, str]:
-    # Deliberately absent from SERVICE_CONFIG: state-changing RPC is never retried.
+    # State-changing RPC: exactly one attempt, never retried automatically.
     return _invoke(
         "AcknowledgeNotice",
         stub.AcknowledgeNotice,
