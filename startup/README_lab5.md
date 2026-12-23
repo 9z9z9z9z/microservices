@@ -129,11 +129,11 @@ docker build \
 
 docker build \
   -f rest_facade/Dockerfile \
-  -t 9z9z9z9z/maintenance-alert-facade:1.0.0 \
+  -t 9z9z9z9z/maintenance-alert-facade:1.0.1 \
   .
 
 docker push 9z9z9z9z/maintenance-alert-grpc:1.0.0
-docker push 9z9z9z9z/maintenance-alert-facade:1.0.0
+docker push 9z9z9z9z/maintenance-alert-facade:1.0.1
 ```
 
 Контекст сборки намеренно является корнем репозитория: оба Dockerfile копируют proto/domain.proto
@@ -141,7 +141,7 @@ docker push 9z9z9z9z/maintenance-alert-facade:1.0.0
 
 ```bash
 docker buildx imagetools inspect docker.io/9z9z9z9z/maintenance-alert-grpc:1.0.0
-docker buildx imagetools inspect docker.io/9z9z9z9z/maintenance-alert-facade:1.0.0
+docker buildx imagetools inspect docker.io/9z9z9z9z/maintenance-alert-facade:1.0.1
 ```
 
 Пароль и access token Docker Hub не помещать в Git или отчёт.
@@ -340,8 +340,9 @@ kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie --timeout=180s
 ```
 
 TEST_FAIL_GET_ATTEMPTS=1 заставляет единственный Pod один раз вернуть UNAVAILABLE только
-для GetNotice. Service Config клиента разрешает до 3 попыток (первоначальная + не более
-двух повторов) и повторяет только UNAVAILABLE.
+для GetNotice. REST facade явно выполняет не более 3 попыток всего (первоначальная + не более
+двух повторов), повторяет только UNAVAILABLE и соблюдает единый deadline 300 ms.
+AcknowledgeNotice не повторяется. Канальная Service Config для retry не используется.
 
 Отправить один HTTP GET:
 

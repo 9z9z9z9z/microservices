@@ -119,15 +119,14 @@ python -m grpc_tools.protoc \
 
 ## 5. Deadline и retry
 
-Deadline варианта 3 — 300 ms. Для GetNotice задан Service Config:
-- maxAttempts = 3 (первоначальная попытка входит в это число);
-- initialBackoff = 50 ms;
-- maxBackoff = 100 ms;
-- backoffMultiplier = 2;
-- retryableStatusCodes = UNAVAILABLE.
-
-Retry policy применяется только к alerts.v1.NoticeService/GetNotice. AcknowledgeNotice исключён,
-поскольку это операция изменения состояния. Общий deadline вызова ограничивает суммарное время.
+Deadline варианта 3 — 300 ms на весь RPC-вызов, включая ожидание между попытками.
+Retry реализован явно в rest_facade/grpc_client.py:
+- GetNotice — максимум 3 попытки всего (первоначальная + не более двух повторов);
+- повтор разрешён только при статусе UNAVAILABLE;
+- интервалы ожидания: 50 ms, затем 100 ms;
+- все попытки и задержки укладываются в один общий deadline 300 ms;
+- AcknowledgeNotice выполняется ровно один раз и автоматически не повторяется;
+- дополнительная Service Config для gRPC channel не используется.
 
 **Результат:** [вставить фрагмент Service Config, логический пример числа попыток и фактические логи.]
 
@@ -146,7 +145,7 @@ Docker Hub:
 
 Используемые образы:
 - docker.io/9z9z9z9z/maintenance-alert-grpc:1.0.0
-- docker.io/9z9z9z9z/maintenance-alert-facade:1.0.0
+- docker.io/9z9z9z9z/maintenance-alert-facade:1.0.1
 
 Вставить вывод Docker Hub tags/digest и:
 

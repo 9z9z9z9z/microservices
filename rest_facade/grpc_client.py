@@ -11,6 +11,16 @@ import domain_pb2_grpc as pb2_grpc
 
 logger = logging.getLogger("rest-facade.grpc")
 
+
+class LocalDeadlineExceeded(grpc.RpcError):
+    """gRPC-compatible deadline error when the shared budget expires between attempts."""
+
+    def code(self):
+        return grpc.StatusCode.DEADLINE_EXCEEDED
+
+    def details(self):
+        return "Deadline Exceeded"
+
 TARGET = os.getenv("GRPC_TARGET", "domain-grpc:50051")
 DEADLINE = float(os.getenv("GRPC_DEADLINE", "0.3"))
 MAX_ATTEMPTS = 3
@@ -52,7 +62,7 @@ def _invoke(method_name: str, call, request, request_id: str) -> dict[str, str]:
                 TARGET,
                 attempt - 1,
             )
-            raise TimeoutError("gRPC overall deadline exceeded before retry")
+            raise LocalDeadlineExceeded()
 
         try:
             reply = call(
