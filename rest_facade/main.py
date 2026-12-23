@@ -68,12 +68,9 @@ def health_live():
 
 @app.get("/health/ready", tags=["health"])
 def health_ready():
-    try:
-        grpc_client.wait_until_ready(timeout=1.0)
-    except grpc.FutureTimeoutError as exc:
-        raise HTTPException(status_code=503, detail="gRPC service is not ready") from exc
-    return {"status": "ready", "grpc_target": grpc_client.TARGET}
-
+    # Keep the facade routable during a gRPC outage so it can translate
+    # UNAVAILABLE into HTTP 503. This probe checks the local HTTP process only.
+    return {"status": "ready", "service": "rest-facade"}
 
 @app.get("/api/v1/notices/{notice_id}", tags=["notices"])
 def get_notice(notice_id: str, request: Request):
