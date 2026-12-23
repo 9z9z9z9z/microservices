@@ -40,6 +40,8 @@
 
 TLS завершается на Traefik Ingress; внутренний трафик внутри учебного namespace — plaintext.
 Nginx Gateway выполняет version routing, rate limit, передачу X-Request-ID и upstream timeout.
+Readiness REST facade проверяет локальный HTTP-процесс, а не gRPC upstream: это сохраняет
+доступность фасада во время отказа gRPC и позволяет преобразовать UNAVAILABLE в HTTP 503.
 
 | Компонент | Kubernetes-объекты | Назначение |
 |---|---|---|

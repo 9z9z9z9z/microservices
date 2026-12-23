@@ -44,9 +44,6 @@ channel = grpc.insecure_channel(
 stub = pb2_grpc.NoticeServiceStub(channel)
 
 
-def wait_until_ready(timeout: float = 1.0) -> None:
-    grpc.channel_ready_future(channel).result(timeout=timeout)
-
 
 def _reply_to_dict(reply) -> dict[str, str]:
     return {

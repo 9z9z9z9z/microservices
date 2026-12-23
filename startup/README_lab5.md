@@ -29,6 +29,9 @@ Traefik завершает внешний TLS на Ingress с TLS Secret. Вну
 между Traefik, Nginx, REST facade и gRPC service остаётся HTTP/gRPC plaintext
 в учебном кластере. Nginx выполняет version routing, correlation ID, rate limiting
 и upstream timeout. Предыдущий Ingress для UI и /api/alerts остаётся доступен.
+Readiness REST facade проверяет локальный HTTP-процесс, а не доступность gRPC:
+так facade остаётся routable во время отказа domain-grpc и может вернуть HTTP 503
+после получения gRPC UNAVAILABLE.
 
 REST routes:
 - GET /api/v1/notices/{notice_id}
