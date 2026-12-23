@@ -1,5 +1,12 @@
 # Отчёт по лабораторной работе № 5
 
+**Образовательная организация:** [название]  
+**Дисциплина:** Микросервисная архитектура  
+**Студент:** [ФИО]  
+**Группа:** [группа]  
+**Преподаватель:** [ФИО преподавателя]  
+**Дата выполнения:** [дата]
+
 **Тема:** Разработка gRPC взаимодействия API Gateway и механизмов надёжности.  
 **Вариант:** 3 — оповещения об обслуживании оборудования.  
 **Namespace:** msa-v3-drlivsie.  
@@ -146,6 +153,7 @@ Docker Hub:
 ```bash
 kubectl get pods,services,endpointslices,ingress -n msa-v3-drlivsie -o wide
 kubectl get deployment domain-grpc rest-facade lab5-gateway -n msa-v3-drlivsie
+kubectl exec deployment/lab5-gateway -n msa-v3-drlivsie -- nginx -t
 ```
 
 ## 7. Успешный gRPC и HTTPS вызов
