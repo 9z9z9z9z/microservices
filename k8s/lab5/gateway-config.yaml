@@ -10,8 +10,12 @@ metadata:
 data:
   default.conf: |
     # This file is included from nginx.conf inside the http context.
-    # Trust forwarded client IPs from the default k3s Pod CIDR. Adjust only
-    # if the cluster was installed with a different Pod CIDR.
+    # Default k3s CoreDNS Service IP. Check kube-dns in kube-system if
+    # the cluster was installed with a customized service CIDR.
+    resolver 10.43.0.10 valid=10s ipv6=off;
+    resolver_timeout 2s;
+
+    # Trust forwarded client IPs from the default k3s Pod CIDR.
     set_real_ip_from 10.42.0.0/16;
     real_ip_header X-Forwarded-For;
     real_ip_recursive on;
@@ -24,11 +28,6 @@ data:
     limit_req_zone $binary_remote_addr zone=lab5_api_per_ip:10m rate=10r/s;
 
     log_format lab5_main 'client=$remote_addr method=$request_method uri=$request_uri status=$status request_id=$lab5_request_id';
-
-    upstream rest_facade {
-        server rest-facade:8000;
-        keepalive 16;
-    }
 
     server {
         listen 80;
@@ -60,8 +59,9 @@ data:
             proxy_set_header X-Request-ID $lab5_request_id;
             add_header X-Request-ID $lab5_request_id always;
 
-            # No URI suffix: preserve /api/v1/... for the REST facade.
-            proxy_pass http://rest_facade;
+            # Resolve the Kubernetes Service at request time, not Nginx startup.
+            set $rest_facade_upstream rest-facade:8000;
+            proxy_pass http://$rest_facade_upstream$request_uri;
         }
 
         location / {
