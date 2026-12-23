@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/part-of: maintenance-alerts
+    course: msa
+    lab: lab4

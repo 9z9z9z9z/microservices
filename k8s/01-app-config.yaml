@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/part-of: maintenance-alerts
+data:
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: alerts
+  DB_USER: alerts
+  SERVICE_NAME: maintenance-alert-service
+  SERVICE_VERSION: "0.2.0"
