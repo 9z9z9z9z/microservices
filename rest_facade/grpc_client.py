@@ -39,7 +39,10 @@ SERVICE_CONFIG = {
 
 channel = grpc.insecure_channel(
     TARGET,
-    options=(("grpc.service_config", json.dumps(SERVICE_CONFIG)),),
+    options=(
+        ("grpc.enable_retries", 1),
+        ("grpc.service_config", json.dumps(SERVICE_CONFIG)),
+    ),
 )
 stub = pb2_grpc.NoticeServiceStub(channel)
 
