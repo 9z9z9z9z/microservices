@@ -60,7 +60,7 @@ data:
             add_header X-Request-ID $lab5_request_id always;
 
             # Resolve the Kubernetes Service at request time, not Nginx startup.
-            set $rest_facade_upstream rest-facade:8000;
+            set $rest_facade_upstream rest-facade.msa-v3-drlivsie.svc.cluster.local:8000;
             proxy_pass http://$rest_facade_upstream$request_uri;
         }
 
