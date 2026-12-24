@@ -24,7 +24,7 @@ class KafkaEventProducer:
         self.topic = topic
         self._producer = AIOKafkaProducer(
             bootstrap_servers=bootstrap_servers,
-            client_id="maintenance-alert-backend",
+            client_id=f"maintenance-alert-backend-{os.getenv('HOSTNAME', 'local')}",
             acks="all",
             enable_idempotence=True,
             request_timeout_ms=10_000,
@@ -46,22 +46,25 @@ class KafkaEventProducer:
             if self._closed:
                 raise RuntimeError("Kafka producer is already closed")
             if not self._started:
-                await self._producer.start()
+                await asyncio.wait_for(self._producer.start(), timeout=12.0)
                 self._started = True
 
     async def publish(self, event: EventEnvelope) -> None:
         """Publish an event with aggregate_id as key and wait for its ack."""
         await self.start()
 
-        metadata = await self._producer.send_and_wait(
-            self.topic,
-            key=event.aggregate_id.encode("utf-8"),
-            value=event.model_dump_json().encode("utf-8"),
-            headers=[
-                ("event_id", str(event.event_id).encode("utf-8")),
-                ("event_type", event.event_type.encode("utf-8")),
-                ("correlation_id", event.correlation_id.encode("utf-8")),
-            ],
+        metadata = await asyncio.wait_for(
+            self._producer.send_and_wait(
+                self.topic,
+                key=event.aggregate_id.encode("utf-8"),
+                value=event.model_dump_json().encode("utf-8"),
+                headers=[
+                    ("event_id", str(event.event_id).encode("utf-8")),
+                    ("event_type", event.event_type.encode("utf-8")),
+                    ("correlation_id", event.correlation_id.encode("utf-8")),
+                ],
+            ),
+            timeout=15.0,
         )
 
         logger.info(
