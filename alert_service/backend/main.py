@@ -33,6 +33,7 @@ from .events import build_alert_created_event
 from .kafka_producer import KafkaEventProducer
 
 logger = logging.getLogger("maintenance-alert-backend")
+logger.setLevel(logging.INFO)
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "0.1.0")
