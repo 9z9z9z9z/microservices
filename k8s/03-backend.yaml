@@ -21,10 +21,12 @@ spec:
       labels:
         app.kubernetes.io/name: backend
         app.kubernetes.io/part-of: maintenance-alerts
+      annotations:
+        observability.example/enabled: "true"
     spec:
       containers:
         - name: backend
-          image: docker.io/9z9z9z9z/maintenance-alert-backend:1.0.0
+          image: docker.io/9z9z9z9z/maintenance-alert-backend:1.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -34,6 +36,12 @@ spec:
             - configMapRef:
                 name: app-config
           env:
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: maintenance.events
+            - name: KAFKA_REQUIRED
+              value: "true"
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
