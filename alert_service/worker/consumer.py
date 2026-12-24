@@ -138,11 +138,39 @@ def decode_and_validate(message: Any) -> EventEnvelope:
         raise ValueError("Kafka message value is empty")
 
     event = EventEnvelope.model_validate_json(message.value)
+
+    # This worker deliberately supports only version 1 of this event contract.
+    if event.event_version != 1:
+        raise ValueError(f"Unsupported maintenance.alert.created version: {event.event_version}")
+
     message_key = message.key.decode("utf-8") if message.key is not None else None
     if message_key != event.aggregate_id:
         raise ValueError(
             f"Kafka key {message_key!r} does not match aggregate_id {event.aggregate_id!r}"
         )
+
+    required_text_fields = (
+        "alert_id",
+        "equipment_id",
+        "description",
+        "severity",
+        "status",
+    )
+    missing = [
+        field
+        for field in required_text_fields
+        if not isinstance(event.payload.get(field), str) or not event.payload[field].strip()
+    ]
+    if missing:
+        raise ValueError("Event payload is missing non-empty fields: " + ", ".join(missing))
+
+    if event.payload["equipment_id"] != event.aggregate_id:
+        raise ValueError("payload.equipment_id does not match aggregate_id")
+    if event.payload["severity"] not in {"warning", "critical"}:
+        raise ValueError("Unsupported alert severity in event payload")
+    if event.payload["status"] not in {"open", "acknowledged"}:
+        raise ValueError("Unsupported alert status in event payload")
+
     return event
 
 
