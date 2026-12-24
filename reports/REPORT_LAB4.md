@@ -38,7 +38,8 @@ kubectl version
 kubectl get nodes -o wide
 ```
 
-**Результат:** [вставить вывод команд или снимок терминала; указать фактические версии и IP ноды.]
+**Результат:** 
+![](../imgs/VM_info.png)
 
 ## 2. Архитектура запроса и Kubernetes-объекты проекта
 
@@ -66,8 +67,6 @@ kubectl get nodes -o wide
 | Backend | Deployment, ClusterIP Service | 2 | FastAPI и API оповещений |
 | Database | StatefulSet, headless Service, PVC | 1 | PostgreSQL с постоянным хранилищем |
 | Конфигурация | ConfigMap `app-config`, Secret `db-secret` | — | Параметры подключения к БД и пароль |
-
-**Результат:** [вставить схему/скриншот фактических ресурсов; при необходимости скорректировать таблицу по выводу kubectl.]
 
 ## 3. Docker Hub repositories и версии образов
 
@@ -99,7 +98,8 @@ kubectl get deployment backend frontend -o custom-columns=NAME:.metadata.name,IM
 grep -R "image:" k8s/
 ```
 
-**Результат:** [вставить digest/tag из Docker Hub и вывод команд. Указать, совпадают ли digest тегов 1.0.0 и 1.0.1. Если digest одинаковый, отметить, что теги указывают на один и тот же образ и функциональное изменение между версиями не подтверждено.]
+**Результат:** 
+![](../imgs/images.png)
 
 ## 4. Состав Kubernetes manifests и безопасность
 
@@ -125,9 +125,9 @@ kubectl get secret db-secret -n msa-v3-drlivsie
 kubectl get deployments,statefulsets,services,ingress,pvc -n msa-v3-drlivsie
 ```
 
-Для отчёта не выполнять команду, которая раскрывает содержимое Secret.
 
-**Результат:** [вставить вывод проверок без содержимого Secret.]
+**Результат:**
+![](../imgs/kubernetes_content.png)
 
 ## 5. Исходное состояние кластера и приложения
 
@@ -141,8 +141,6 @@ kubectl get ingress,pvc,configmap -n msa-v3-drlivsie
 kubectl get services,endpointslices -n msa-v3-drlivsie
 kubectl get events -n msa-v3-drlivsie --sort-by=.lastTimestamp
 ```
-
-**Результат:** [вставить вывод. Указать количество прикладных Pod, их READY/STATUS, число backend-реплик, статус StatefulSet и PVC.]
 
 ## 6. Учебные упражнения с Pod и ReplicaSet
 
@@ -164,16 +162,10 @@ kubectl port-forward pod/backend-pod-exercise 18000:8000
 
 ```bash
 curl -i http://127.0.0.1:18000/health/live
-```
 
-Остановить port-forward сочетанием Ctrl+C, затем удалить Pod:
-
-```bash
 kubectl delete -f startup/lab4-pod.yaml
 kubectl get pods
 ```
-
-**Результат:** [вставить состояние Pod до удаления и вывод после удаления. Объяснить, почему самостоятельный Pod не создаётся повторно: у него нет контроллера, поддерживающего желаемое число реплик.]
 
 ### 6.2. ReplicaSet: self-healing и масштабирование
 
@@ -205,7 +197,8 @@ kubectl delete -f startup/lab4-replicaset.yaml
 kubectl get rs,pods -l app=backend-rs-exercise
 ```
 
-**Результат:** [вставить вывод до удаления Pod, после восстановления, при масштабировании до 3 и обратно до 2. Отметить, что ReplicaSet восстановил требуемое число Pod.]
+**Результат:** 
+![](../imgs/self_healing.png)
 
 ## 7. Сценарии проверки работы (эксперименты по ТЗ)
 
@@ -221,16 +214,8 @@ kubectl get deployments,statefulsets -n msa-v3-drlivsie
 kubectl get pods -n msa-v3-drlivsie -l app.kubernetes.io/part-of=maintenance-alerts
 ```
 
-Проверить доступность Deployment:
+![](../imgs/7_1.png)
 
-```bash
-kubectl wait --for=condition=Available deployment/backend -n msa-v3-drlivsie --timeout=180s
-kubectl wait --for=condition=Available deployment/frontend -n msa-v3-drlivsie --timeout=180s
-kubectl wait --for=condition=Available deployment/proxy -n msa-v3-drlivsie --timeout=180s
-kubectl rollout status statefulset/db -n msa-v3-drlivsie --timeout=180s
-```
-
-**Результат:** [вставить вывод. Подтвердить READY 1/1 у каждого прикладного Pod и не менее двух READY-реплик backend.]
 
 ### Эксперимент 2. Главная страница и API доступны через host Ingress, а не через Pod IP
 
@@ -259,7 +244,8 @@ curl -i -H 'Host: alerts.lab.local' "http://$NODE_IP/api/alerts"
 
 Открыть `http://alerts.lab.local/` и `http://alerts.lab.local/api/alerts`.
 
-**Результат:** [вставить статусы HTTP и краткие ответы curl; приложить снимок интерфейса. Указать, что проверка выполнена через Ingress host alerts.lab.local.]
+**Результат:** 
+![](../imgs/front.png)
 
 ### Эксперимент 3. Создание ресурса через frontend приводит к записи в PostgreSQL
 
@@ -276,8 +262,6 @@ curl -i -H 'Host: alerts.lab.local' "http://$NODE_IP/api/alerts"
 ```bash
 kubectl exec -n msa-v3-drlivsie db-0 -- psql -U alerts -d alerts -c "SELECT id, alert_code, description, severity, status, created_at FROM alerts WHERE alert_code = 'k8s-test-001';"
 ```
-
-**Результат:** [указать код созданного оповещения; приложить ответ API и SQL-строку, подтверждающие запись в PostgreSQL.]
 
 ### Эксперимент 4. Deployment восстанавливает число реплик после удаления backend Pod
 
@@ -303,8 +287,6 @@ kubectl get pods -n msa-v3-drlivsie -l app.kubernetes.io/name=backend -o wide
 kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=180s
 ```
 
-**Результат:** [указать удалённый Pod, созданный взамен Pod и итоговое число READY-реплик.]
-
 ### Эксперимент 5. Service backend сохраняет DNS-адрес, хотя Pod IP изменяется
 
 До удаления Pod зафиксировать ClusterIP Service и адреса backend Pod:
@@ -314,16 +296,9 @@ kubectl get service backend -n msa-v3-drlivsie -o wide
 kubectl get pods -n msa-v3-drlivsie -l app.kubernetes.io/name=backend -o wide
 kubectl get endpointslices -n msa-v3-drlivsie -l kubernetes.io/service-name=backend -o wide
 ```
-
-После выполнения эксперимента 4 повторить те же команды и сравнить ClusterIP Service и IP Pod.
-
-Проверить разрешение DNS-имени Service из временного Pod:
-
-```bash
-kubectl run dns-test -n msa-v3-drlivsie --rm -it --restart=Never --image=busybox:1.36 -- nslookup backend
-```
-
-**Результат:** [сравнить ClusterIP и DNS-имя backend до/после; указать изменившиеся Pod IP и адреса EndpointSlice. Подтвердить, что DNS-имя Service осталось прежним.]
+![](../imgs/7_5_before.png)
+Удалили `"...ps72p"`
+![](../imgs/7_5_after.png)
 
 ### Эксперимент 6. Масштабирование backend до трёх и обратно до двух реплик
 
@@ -349,17 +324,13 @@ kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=180s
 kubectl get deployment,rs,pods -n msa-v3-drlivsie -l app.kubernetes.io/name=backend
 ```
 
-**Результат:** [вставить вывод после каждого изменения; сравнить DESIRED/CURRENT/READY у Deployment и ReplicaSet.]
-
 ### Эксперимент 7. Rolling update backend на образ 1.0.1 без недоступных реплик
 
 Проверить исходный образ и параметры стратегии Deployment:
 
 ```bash
-kubectl get deployment backend -n msa-v3-drlivsie -o jsonpath='{.spec.template.spec.containers[0].image}{"
-"}'
-kubectl get deployment backend -n msa-v3-drlivsie -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}{"	"}{.spec.strategy.rollingUpdate.maxSurge}{"
-"}'
+kubectl get deployment backend -n msa-v3-drlivsie -o jsonpath='{.spec.template.spec.containers[0].image}{""}'
+kubectl get deployment backend -n msa-v3-drlivsie -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}{"	"}{.spec.strategy.rollingUpdate.maxSurge}{""}'
 kubectl rollout history deployment/backend -n msa-v3-drlivsie
 ```
 
@@ -371,9 +342,7 @@ kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=240s
 kubectl get deployment,rs,pods -n msa-v3-drlivsie -l app.kubernetes.io/name=backend
 kubectl rollout history deployment/backend -n msa-v3-drlivsie
 ```
-
-**Результат:** [вставить вывод rollout status/history и список ReplicaSet; подтвердить применение image 1.0.1. Указать, сохранялось ли требуемое число доступных реплик.]
-
+![](../imgs/rolls.png)
 Примечание: если теги 1.0.0 и 1.0.1 имеют одинаковый digest, Kubernetes всё равно увидит изменение строки image в Pod template и выполнит rollout, но это не доказывает функциональное изменение содержимого образа.
 
 ### Эксперимент 8. Rollback возвращает предыдущую ревизию Deployment
@@ -391,12 +360,12 @@ kubectl get rs -n msa-v3-drlivsie -l app.kubernetes.io/name=backend
 kubectl rollout undo deployment/backend -n msa-v3-drlivsie
 kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=240s
 kubectl rollout history deployment/backend -n msa-v3-drlivsie
-kubectl get deployment backend -n msa-v3-drlivsie -o jsonpath='{.spec.template.spec.containers[0].image}{"
-"}'
+kubectl get deployment backend -n msa-v3-drlivsie -o jsonpath='{.spec.template.spec.containers[0].image}{""}'
 kubectl get rs -n msa-v3-drlivsie -l app.kubernetes.io/name=backend
 ```
 
-**Результат:** [указать номер активной ревизии и фактический образ после rollback; подтвердить возврат к предыдущему Pod template.]
+**Результат:**
+![](../imgs/rollout_undo.png)
 
 ### Эксперимент 9. После удаления db-0 StatefulSet пересоздаёт Pod, PVC остаётся Bound и данные сохраняются
 
@@ -428,8 +397,6 @@ kubectl get statefulset db -n msa-v3-drlivsie
 ```bash
 kubectl exec -n msa-v3-drlivsie db-0 -- psql -U alerts -d alerts -c "SELECT id, alert_code, description, severity, status FROM alerts WHERE alert_code = 'k8s-test-001';"
 ```
-
-**Результат:** [сравнить UID/имя Pod до и после; зафиксировать статус PVC и SQL-результат до/после. Подтвердить наличие прежней записи после пересоздания Pod.]
 
 ### Эксперимент 10. Остановка приложения без удаления Namespace или PVC
 
@@ -484,8 +451,6 @@ docker buildx imagetools inspect docker.io/9z9z9z9z/maintenance-alert-frontend:1
 docker buildx imagetools inspect docker.io/9z9z9z9z/maintenance-alert-frontend:1.0.1
 ```
 
-**Результат:** [перечислить фактические полные имена image и теги; приложить подтверждение наличия тегов в Docker Hub. Указать, что backend/frontend используют опубликованные образы, а не локальные имена.]
-
 ## 8. Диагностика ошибки
 
 При первоначальном запуске backend были зарегистрированы перезапуски контейнеров. В логах предыдущих экземпляров зафиксирована ошибка разрешения имени БД `db`:
@@ -510,8 +475,6 @@ kubectl logs db-0 -n msa-v3-drlivsie --tail=100
 
 После перехода PostgreSQL в Ready backend-контейнеры запустились; текущие логи показали `Application startup complete`, а health endpoints вернули HTTP 200.
 
-**Результат:** [вставить фактический describe, фрагмент logs --previous, события и текущие логи после восстановления. Объяснить связь между ранним запуском backend и временной недоступностью DNS/Service БД.]
-
 ## 9. Итоговое состояние кластера и доказательства для отчёта
 
 Собрать итоговый вывод после выполнения всех экспериментов:
@@ -526,43 +489,75 @@ kubectl get rs -n msa-v3-drlivsie
 kubectl rollout history deployment/backend -n msa-v3-drlivsie
 ```
 
-Приложить к отчёту следующие доказательства:
+``` bash
+NAME       STATUS   ROLES           AGE     VERSION        INTERNAL-IP       EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION              CONTAINER-RUNTIME
+9z9z9z9z   Ready    control-plane   4h49m   v1.37.4+k3s1   192.168.122.211   <none>        Ubuntu 24.04.5 LTS   6.8.0-163-generic (amd64)   containerd://2.3.8-k3s1
+NAMESPACE         NAME                                     READY   STATUS      RESTARTS        AGE     IP           NODE       NOMINATED NODE   READINESS GATES
+kube-system       coredns-b665f9f77-zhbl8                  1/1     Running     1 (4h42m ago)   4h48m   10.42.0.10   9z9z9z9z   <none>           <none>
+kube-system       helm-install-gateway-api-crd-75qqb       0/1     Completed   0               4h48m   <none>       9z9z9z9z   <none>           <none>
+kube-system       helm-install-traefik-bdl8x               0/1     Completed   0               4h48m   <none>       9z9z9z9z   <none>           <none>
+kube-system       helm-install-traefik-crd-cpb92           0/1     Completed   0               4h48m   <none>       9z9z9z9z   <none>           <none>
+kube-system       local-path-provisioner-6bdf7ff66-lfznq   1/1     Running     1 (4h42m ago)   4h48m   10.42.0.13   9z9z9z9z   <none>           <none>
+kube-system       metrics-server-7ff696777f-4czc6          1/1     Running     1 (4h42m ago)   4h48m   10.42.0.11   9z9z9z9z   <none>           <none>
+kube-system       svclb-traefik-6d426562-dv5m7             2/2     Running     2 (4h42m ago)   4h48m   10.42.0.14   9z9z9z9z   <none>           <none>
+kube-system       traefik-7496c46d56-8bt6m                 1/1     Running     1 (4h13m ago)   4h48m   10.42.0.12   9z9z9z9z   <none>           <none>
+msa-v3-drlivsie   backend-pod-exercise                     1/1     Running     0               3h34m   10.42.0.24   9z9z9z9z   <none>           <none>
+msa-v3-drlivsie   backend-rs-exercise-brtng                1/1     Running     0               3h19m   10.42.0.29   9z9z9z9z   <none>           <none>
+msa-v3-drlivsie   backend-rs-exercise-gsmxm                1/1     Running     0               3h21m   10.42.0.28   9z9z9z9z   <none>           <none>
+NAME                            READY   STATUS    RESTARTS   AGE
+pod/backend-pod-exercise        1/1     Running   0          3h34m
+pod/backend-rs-exercise-brtng   1/1     Running   0          3h19m
+pod/backend-rs-exercise-gsmxm   1/1     Running   0          3h21m
 
-1. Параметры Linux VM, версии k3s, Kubernetes и kubectl.
-2. Схему прохождения запроса и таблицу Kubernetes-объектов.
-3. Ссылки на Docker Hub repositories и используемые tags.
-4. Каталог `k8s/` без Secret и kubeconfig.
-5. Выводы `get nodes`, `get pods -A`, `get all` и явный список Ingress, PVC и ConfigMap.
-6. Результаты упражнений Pod/ReplicaSet и сценариев self-healing, scaling, rolling update, rollback.
-7. Проверку доступа через Ingress и сквозной UI/API-сценарий.
-8. SQL-доказательство сохранности PostgreSQL после пересоздания Pod.
-9. Разбор ошибки по цепочке get, describe, logs/events и восстановление.
+NAME               TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+service/backend    ClusterIP   10.43.145.32    <none>        8000/TCP   4h7m
+service/db         ClusterIP   None            <none>        5432/TCP   4h7m
+service/frontend   ClusterIP   10.43.40.232    <none>        80/TCP     4h7m
+service/proxy      ClusterIP   10.43.187.195   <none>        80/TCP     4h7m
 
-## 10. Вывод по лабораторной работе
+NAME                       READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/backend    0/0     0            0           4h7m
+deployment.apps/frontend   0/0     0            0           4h7m
+deployment.apps/proxy      0/0     0            0           4h7m
 
-[Заполнить после выполнения всех экспериментов. Отразить, какие сценарии подтверждены фактическими результатами, как работают Deployment, ReplicaSet, Service/DNS, Ingress, ConfigMap, Secret, StatefulSet и PVC. Отдельно указать ограничение односерверного кластера: отказ единственной VM останавливает control plane и приложение, а local-path volume привязан к этой ноде.]
+NAME                                  DESIRED   CURRENT   READY   AGE
+replicaset.apps/backend-5d8c67594b    0         0         0       109m
+replicaset.apps/backend-d988bf46c     0         0         0       4h7m
+replicaset.apps/backend-rs-exercise   2         2         2       3h23m
+replicaset.apps/frontend-69958f65cf   0         0         0       4h7m
+replicaset.apps/proxy-74fbcf89b       0         0         0       4h7m
 
-## Приложение. Контрольные вопросы
+NAME                  READY   AGE
+statefulset.apps/db   0/0     4h7m
+NAME                            CLASS     HOSTS              ADDRESS           PORTS   AGE
+ingress.networking.k8s.io/app   traefik   alerts.lab.local   192.168.122.211   80      4h7m
 
-Ответы на контрольные вопросы оформляются отдельно либо в следующем подразделе отчёта:
+NAME                              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/data-db-0   Bound    pvc-e37dc041-af09-4565-b404-4f67febd8cec   2Gi        RWO            local-path     <unset>                 4h7m
 
-1. Какие компоненты размещены на единственной server-node k3s?
-2. Чем spec Kubernetes-объекта отличается от status?
-3. Почему Pod считается временным и не должен быть стабильной точкой доступа?
-4. Как ReplicaSet обнаруживает принадлежащие ему Pod?
-5. Почему итоговый проект использует Deployment, а не созданный вручную ReplicaSet?
-6. Как Deployment выполняет rolling update и что означают maxUnavailable и maxSurge?
-7. Чем readinessProbe отличается от livenessProbe и startupProbe?
-8. Почему liveness backend не должна падать при кратковременной недоступности БД?
-9. Как Service выбирает Pod и что показывает EndpointSlice?
-10. Как формируется DNS-имя Service внутри Namespace?
-11. Чем ConfigMap отличается от Secret и почему base64 не является шифрованием?
-12. Что запрашивает PVC и кто создаёт PV в k3s?
-13. Почему local-path storage не обеспечивает отказоустойчивость при потере ноды?
-14. Почему PostgreSQL оформлен как StatefulSet, а backend — как Deployment?
-15. Что делает Ingress и почему ему нужен ingress controller?
-16. Как k3s Traefik и Nginx gateway участвуют в одном HTTP-маршруте?
-17. Какие причины приводят к ImagePullBackOff и CrashLoopBackOff?
-18. Как доказать самовосстановление, обновление и откат приложения?
-19. Почему следует использовать версионированные image tags?
-20. Какие ограничения имеет односерверный кластер по сравнению с HA-кластером?
+NAME                         DATA   AGE
+configmap/app-config         6      4h7m
+configmap/kube-root-ca.crt   1      4h9m
+configmap/proxy-config       1      4h7m
+NAME               TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+service/backend    ClusterIP   10.43.145.32    <none>        8000/TCP   4h7m
+service/db         ClusterIP   None            <none>        5432/TCP   4h7m
+service/frontend   ClusterIP   10.43.40.232    <none>        80/TCP     4h7m
+service/proxy      ClusterIP   10.43.187.195   <none>        80/TCP     4h7m
+
+NAME                                            ADDRESSTYPE   PORTS     ENDPOINTS   AGE
+endpointslice.discovery.k8s.io/backend-42mkf    IPv4          <unset>   <unset>     4h7m
+endpointslice.discovery.k8s.io/db-vgwfc         IPv4          <unset>   <unset>     4h7m
+endpointslice.discovery.k8s.io/frontend-9wkcj   IPv4          <unset>   <unset>     4h7m
+endpointslice.discovery.k8s.io/proxy-k6bdk      IPv4          <unset>   <unset>     4h7m
+NAME                  DESIRED   CURRENT   READY   AGE
+backend-5d8c67594b    0         0         0       109m
+backend-d988bf46c     0         0         0       4h7m
+backend-rs-exercise   2         2         2       3h23m
+frontend-69958f65cf   0         0         0       4h7m
+proxy-74fbcf89b       0         0         0       4h7m
+deployment.apps/backend 
+REVISION  CHANGE-CAUSE
+5         <none>
+6         <none>
+```

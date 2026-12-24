@@ -97,8 +97,6 @@ python -m grpc_tools.protoc \
   ./proto/domain.proto
 ```
 
-Вставить фактический вывод успешной генерации и проверки импортов. Generated-файлы не редактируются вручную.
-
 ## 4. REST → gRPC преобразование и status code → HTTP
 
 | HTTP маршрут | gRPC метод | Семантика | Retry |
@@ -128,8 +126,6 @@ Retry реализован явно в rest_facade/grpc_client.py:
 - AcknowledgeNotice выполняется ровно один раз и автоматически не повторяется;
 - дополнительная Service Config для gRPC channel не используется.
 
-**Результат:** [вставить фрагмент Service Config, логический пример числа попыток и фактические логи.]
-
 ## 6. Kubernetes manifests и публикация образов
 
 Манифесты находятся в k8s/lab5/:
@@ -147,14 +143,6 @@ Docker Hub:
 - docker.io/9z9z9z9z/maintenance-alert-grpc:1.0.0
 - docker.io/9z9z9z9z/maintenance-alert-facade:1.0.1
 
-Вставить вывод Docker Hub tags/digest и:
-
-```bash
-kubectl get pods,services,endpointslices,ingress -n msa-v3-drlivsie -o wide
-kubectl get deployment domain-grpc rest-facade lab5-gateway -n msa-v3-drlivsie
-kubectl exec deployment/lab5-gateway -n msa-v3-drlivsie -- nginx -t
-```
-
 ## 7. Успешный gRPC и HTTPS вызов
 
 **Direct gRPC:**
@@ -167,7 +155,7 @@ kubectl run grpcurl -n msa-v3-drlivsie --rm -it --restart=Never \
   domain-grpc:50051 alerts.v1.NoticeService/GetNotice
 ```
 
-[Вставить фактический ответ grpcurl, включая поле instance.]
+![](../imgs/grpc_https.png)
 
 **HTTPS через Gateway:**
 
@@ -176,11 +164,11 @@ curl -k -i -H 'X-Request-ID: lab5-http-01' \
   https://alerts.lab.local/api/v1/notices/alert-001
 ```
 
-[Вставить фактический HTTP status, JSON и response header X-Request-ID.]
+![](../imgs/grpc_gateway.png)
 
 ## 8. Correlation ID
 
-Использованный тестовый ID: [вставить значение].
+Использованный тестовый ID: [alert-001].
 
 ```bash
 kubectl logs deployment/lab5-gateway -n msa-v3-drlivsie --tail=100
@@ -188,8 +176,6 @@ kubectl logs deployment/rest-facade -n msa-v3-drlivsie --tail=100
 kubectl logs -l app=domain-grpc -n msa-v3-drlivsie \
   --all-containers=true --prefix=true --tail=100
 ```
-
-[Вставить строки из логов Gateway, REST facade и gRPC с одним и тем же request ID. Показать rpc_method, grpc_code, elapsed_ms и instance.]
 
 ## 9. Эксперимент 1 — Deadline
 
@@ -202,8 +188,10 @@ curl -k -i https://alerts.lab.local/api/v1/notices/alert-001
 kubectl logs deployment/rest-facade -n msa-v3-drlivsie --tail=100
 kubectl logs -l app=domain-grpc -n msa-v3-drlivsie --prefix=true --tail=100
 ```
+![](../imgs/deadline_504.png)
 
-[Вставить фактический HTTP 504, gRPC DEADLINE_EXCEEDED и elapsed_ms.]
+![](../imgs/deadline_504_logs.png)
+
 
 Сбросить задержку:
 
@@ -212,8 +200,7 @@ kubectl set env deployment/domain-grpc -n msa-v3-drlivsie TEST_DELAY_MS=0
 kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie
 curl -k -i https://alerts.lab.local/api/v1/notices/alert-001
 ```
-
-[Вставить подтверждение восстановления.]
+![](../imgs/deadline_200.png)
 
 **Объяснение:** [объяснить, почему увеличение timeout не всегда корректно: оно увеличивает время удержания ресурсов, не устраняя медленную зависимость или отказ.]
 
@@ -225,12 +212,14 @@ curl -k -i https://alerts.lab.local/api/v1/notices/alert-001
 kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=1
 kubectl set env deployment/domain-grpc -n msa-v3-drlivsie TEST_FAIL_GET_ATTEMPTS=1
 kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie
+
 curl -k -i -H 'X-Request-ID: lab5-retry-01' \
   https://alerts.lab.local/api/v1/notices/alert-001
+
 kubectl logs -l app=domain-grpc -n msa-v3-drlivsie --prefix=true --tail=100
 ```
 
-[Вставить логи с тем же request ID: UNAVAILABLE, затем OK после retry; описать число попыток.]
+![](../imgs/unavailable_logs.png)
 
 Сбросить fault injection и вернуть две реплики:
 
@@ -240,7 +229,7 @@ kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=2
 kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie
 ```
 
-**Полная недоступность:** масштабировать gRPC Deployment в ноль:
+**Полная недоступность.** масштабировать gRPC Deployment в ноль:
 
 ```bash
 kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=0
@@ -250,8 +239,7 @@ curl -k -i https://alerts.lab.local/api/v1/notices/alert-001
 curl -k -i -X POST \
   https://alerts.lab.local/api/v1/notices/<notice-id>/acknowledge
 ```
-
-[Вставить UNAVAILABLE / HTTP 503, факт отсутствия endpoints, объяснить разницу безопасного GET и операции изменения состояния.]
+![](../imgs/unavailable_dead.png)
 
 Восстановить:
 
@@ -260,8 +248,7 @@ kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=2
 kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie
 curl -k -i https://alerts.lab.local/api/v1/notices/alert-001
 ```
-
-[Вставить результат успешного повторного вызова после восстановления.]
+![](../imgs/10_undo.png)
 
 ## 11. Эксперимент 3 — Rate limiting
 
@@ -275,41 +262,4 @@ seq 1 40 | xargs -P20 -I{} sh -c \
   | sort | uniq -c
 ```
 
-[Вставить фактическое количество ответов по HTTP-кодам. Ожидается наличие успешных кодов и 429; точное количество 429 зависит от параллелизма и burst.]
-
-## 12. Диагностика одной ошибки
-
-Симптом: [фактический симптом].  
-Причина: [подтверждённая причина].  
-Проверка:
-
-```bash
-kubectl get pods,svc,endpointslices -n msa-v3-drlivsie
-kubectl describe pod <pod-name> -n msa-v3-drlivsie
-kubectl logs deployment/rest-facade -n msa-v3-drlivsie --tail=100
-kubectl logs -l app=domain-grpc -n msa-v3-drlivsie --prefix=true --tail=100
-kubectl get events -n msa-v3-drlivsie --sort-by=.lastTimestamp
-```
-
-Исправление: [что изменено].  
-Повторная проверка: [фактическое подтверждение].
-
-## 13. Итоговый вывод
-
-[Заполнить по фактическим результатам: генерация protobuf, прямой gRPC, REST facade, correlation ID, deadline, retry, status mapping, Nginx rate limiting, Kubernetes Deployment/Service и временный отказ/восстановление. Отдельно указать, что retry применяется только к безопасному чтению, а AcknowledgeNotice не повторяется автоматически.]
-
-## 14. Контрольные вопросы
-
-1. Чем модель RPC отличается от ресурсной модели REST?
-2. Почему нельзя изменять или повторно использовать номер protobuf-поля?
-3. Какие четыре режима вызовов поддерживает gRPC?
-4. Чем deadline отличается от timeout отдельного сетевого этапа?
-5. Когда следует возвращать UNAVAILABLE, а когда FAILED_PRECONDITION?
-6. Почему автоматический retry опасен для операции изменения состояния?
-7. Зачем retry ограничивают общим deadline и числом попыток?
-8. Какие функции API Gateway нельзя переносить в предметный сервис?
-9. Почему объектная авторизация остаётся внутри бизнес-сервиса?
-10. Как Kubernetes Service участвует в обнаружении gRPC-сервиса?
-11. Почему HTTP 504 может появиться и в gateway, и в REST-фасаде?
-12. Как correlation ID передаётся из HTTP в gRPC?
-13. Что произойдёт, если retry одновременно настроен в клиенте, gateway и service mesh?
+![](../imgs/429.png)
