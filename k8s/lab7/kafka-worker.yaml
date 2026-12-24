@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-event-worker
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/name: kafka-event-worker
+    app.kubernetes.io/part-of: maintenance-alerts
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-event-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-event-worker
+        app.kubernetes.io/part-of: maintenance-alerts
+      annotations:
+        observability.example/enabled: "true"
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: docker.io/9z9z9z9z/maintenance-alert-worker:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 8001
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-secret
+                  key: POSTGRES_PASSWORD
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: maintenance.events
+            - name: KAFKA_DLQ_TOPIC
+              value: maintenance.events-dlq
+            - name: KAFKA_GROUP_ID
+              value: maintenance-event-workers
+            - name: WORKER_METRICS_PORT
+              value: "8001"
+          startupProbe:
+            tcpSocket:
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            tcpSocket:
+              port: metrics
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-event-worker
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/name: kafka-event-worker
+    app.kubernetes.io/part-of: maintenance-alerts
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kafka-event-worker
+  ports:
+    - name: metrics
+      port: 8001
+      targetPort: metrics
+      protocol: TCP
