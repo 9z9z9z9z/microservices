@@ -280,6 +280,25 @@ curl -i \
 Тестовый `alert_code` должен быть уникальным. Для повторного прогона изменить
 `lab7-equipment-001` на новое значение.
 
+**Фактический результат smoke test (24.12.2026):**
+
+- HTTP: `201 Created`;
+- `X-Request-ID`: `lab7-producer-smoke-01`;
+- `X-Event-ID`: `18e247c4-a37c-4976-87cf-5573f2d0c81f`;
+- alert ID: `ee411d80-a3ef-4ee2-a8b6-98fb82a2f56e`;
+- alert code / Kafka key: `lab7-smoke-1798126757`;
+- Consumer прочитал сообщение из `maintenance.events`, partition 2, offset 2;
+- JSON event содержит тот же event ID, aggregate ID и correlation ID, что и HTTP-запрос;
+- Consumer: `Processed a total of 1 messages`.
+
+**Вывод:** API создал запись оповещения и опубликовал соответствующее событие;
+совпадение `X-Event-ID` с `event_id` в Kafka доказывает, что был прочитан тот же event.
+Kafka key равен `aggregate_id`, а `correlation_id` сохраняет HTTP request ID.
+
+После smoke test backend logger настроен на уровень INFO, чтобы сообщения
+`Kafka producer started` и `kafka_event_published` были видны через `kubectl logs`.
+Предупреждения Kafka CLI о deprecated consumer options не повлияли на результат.
+
 ---
 
 Далее — отдельный Consumer Deployment, ручной commit offset, идемпотентная обработка
