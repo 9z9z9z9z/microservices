@@ -299,9 +299,148 @@ Kafka key равен `aggregate_id`, а `correlation_id` сохраняет HTTP
 `Kafka producer started` и `kafka_event_published` были видны через `kubectl logs`.
 Предупреждения Kafka CLI о deprecated consumer options не повлияли на результат.
 
+## 6. Consumer Worker: manual commit, PostgreSQL idempotency и DLQ
+
+Worker реализован отдельно от FastAPI:
+- код: `alert_service/worker/consumer.py`;
+- Dockerfile: `alert_service/worker/Dockerfile`;
+- Deployment и metrics Service: `k8s/lab7/kafka-worker.yaml`;
+- ServiceMonitor: `k8s/lab7/kafka-worker-monitor.yaml`.
+
+Используется consumer group `maintenance-event-workers`, topic
+`maintenance.events`, DLQ `maintenance.events-dlq`. Для каждой записи Worker:
+1. проверяет JSON envelope, event version, обязательные поля payload и совпадение
+   Kafka key с `aggregate_id`;
+2. в одной транзакции PostgreSQL вставляет `event_id` в
+   `processed_kafka_events` (PRIMARY KEY) и выполняет учебный side effect в
+   `alert_dispatch_log`;
+3. после commit транзакции PostgreSQL фиксирует только offset обработанной записи;
+4. повторный `event_id` классифицирует как `duplicate` и также фиксирует offset;
+5. невалидный envelope отправляет в DLQ с source topic, partition, offset,
+   причиной ошибки и исходным значением (текст и base64); offset исходного сообщения
+   фиксируется только после подтверждения публикации в DLQ.
+
+Для ручного commit используется явный offset `message.offset + 1` только для
+текущей TopicPartition. Не вызывается commit всех fetched offsets: сообщения,
+полученные fetch batch, но ещё не обработанные, не должны быть подтверждены.
+
+Ошибка PostgreSQL, DLQ broker или commit offset не приводит к подтверждению
+исходного сообщения. Исключение завершает процесс Worker; после перезапуска
+сообщение может быть доставлено повторно. Это модель at-least-once, а не end-to-end
+exactly-once.
+
+Таблицы создаются Worker через `CREATE TABLE IF NOT EXISTS` в существующей БД
+`alerts`:
+- `processed_kafka_events`: event ID, event type, aggregate ID, correlation ID, timestamp;
+- `alert_dispatch_log`: один учебный dispatch side effect на alert ID.
+
+### Сборка и тестирование
+
+После обновления ветки на Linux Mint (хост):
+
+```bash
+git pull --ff-only origin lab7-v2
+python -m pytest -q alert_service/tests
+
+docker build \
+  -f alert_service/backend/Dockerfile \
+  -t 9z9z9z9z/maintenance-alert-backend:1.1.1 \
+  .
+docker push 9z9z9z9z/maintenance-alert-backend:1.1.1
+
+docker build \
+  -f alert_service/worker/Dockerfile \
+  -t 9z9z9z9z/maintenance-alert-worker:1.0.0 \
+  .
+docker push 9z9z9z9z/maintenance-alert-worker:1.0.0
+```
+
+В backend `1.1.1` дополнительно включён уровень логирования INFO для сообщений
+жизненного цикла Producer и подтверждённой публикации. Worker использует корневой
+`requirements.txt`, в котором есть `aiokafka`, `asyncpg` и `prometheus-client`.
+
+### Развертывание Worker и ServiceMonitor
+
+На Ubuntu Server VM:
+
+```bash
+git pull --ff-only origin lab7-v2
+kubectl apply -f k8s/03-backend.yaml
+kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=240s
+
+kubectl apply -f k8s/lab7/kafka-worker.yaml
+kubectl rollout status deployment/kafka-event-worker -n msa-v3-drlivsie --timeout=240s
+
+kubectl apply -f k8s/lab7/kafka-worker-monitor.yaml
+kubectl get pods,svc -n msa-v3-drlivsie -l app.kubernetes.io/name=kafka-event-worker
+kubectl get servicemonitor kafka-event-worker -n msa-v3-drlivsie
+```
+
+Ожидается одна реплика Worker `1/1 Running`, Service `kafka-event-worker`
+на порту 8001 и ServiceMonitor с именем `kafka-event-worker`.
+
+Проверить логи:
+
+```bash
+kubectl logs -n msa-v3-drlivsie deployment/backend --tail=80
+kubectl logs -n msa-v3-drlivsie deployment/kafka-event-worker --tail=80
+```
+
+Ожидаемые JSON log messages Worker: `worker_started`,
+`kafka_event_processed`, `kafka_event_sent_to_dlq`. В полях события находятся
+event ID, event type, aggregate ID, correlation ID, topic, partition и offset.
+Сами ID не являются labels метрик.
+
+Проверить таблицы в PostgreSQL:
+
+```bash
+kubectl exec -n msa-v3-drlivsie db-0 -- psql -U alerts -d alerts -c \
+  "SELECT event_id, event_type, aggregate_id, correlation_id, processed_at FROM processed_kafka_events ORDER BY processed_at DESC LIMIT 10;"
+
+kubectl exec -n msa-v3-drlivsie db-0 -- psql -U alerts -d alerts -c \
+  "SELECT alert_id, event_id, equipment_id, severity, status, correlation_id FROM alert_dispatch_log ORDER BY dispatched_at DESC LIMIT 10;"
+```
+
+Ранее отправленные вручную тестовые сообщения вида `{"test":"hello"...}`
+не соответствуют event envelope. При новом group ID Worker читает topic с начала
+и должен отправить их в `maintenance.events-dlq`, сохранив source coordinates
+и исходный payload. Валидное событие `lab7-producer-smoke-01` должно появиться
+в `processed_kafka_events` и `alert_dispatch_log`.
+
+Проверить DLQ можно отдельным временным Console Consumer:
+
+```bash
+kubectl run kafka-dlq-check -n kafka -it --rm=true --restart=Never \
+  --image=quay.io/strimzi/kafka:1.4.0-kafka-4.3.2 -- \
+  bin/kafka-console-consumer.sh \
+  --bootstrap-server lab-kafka-kafka-bootstrap:9092 \
+  --topic maintenance.events-dlq --from-beginning --max-messages 3
+```
+
+Количество сообщений в DLQ может быть больше трёх при повторных запусках Worker
+или повторной отправке invalid records; фиксируй фактический вывод. Не очищай топик
+до сохранения доказательств.
+
+### Метрики Worker
+
+На Ubuntu Server VM открыть временный port-forward:
+
+```bash
+kubectl port-forward -n msa-v3-drlivsie svc/kafka-event-worker 18001:8001
+```
+
+В другом терминале VM:
+
+```bash
+curl -fsS http://127.0.0.1:18001/metrics | grep -E '^kafka_(events_processed_total|event_processing_seconds)'
+```
+
+Ожидаются Counter `kafka_events_processed_total` с результатами
+`processed`, `duplicate`, `dlq` и Histogram `kafka_event_processing_seconds`.
+Prometheus Target для сервиса `kafka-event-worker` должен иметь статус UP.
+
 ---
 
-Далее — отдельный Consumer Deployment, ручной commit offset, идемпотентная обработка
-через PostgreSQL и DLQ. Затем — масштабирование consumer group, эксперимент с lag
-и подключение метрик/логов к стеку ЛР6. Фактические результаты экспериментов
-добавлять после выполнения; не подменять их заранее подготовленными примерами.
+Далее — проверка duplicate event, масштабирование consumer group, эксперимент
+с consumer lag и подключение метрик/логов к стеку ЛР6. Фактические результаты
+добавлять после выполнения экспериментов; не подменять их заранее подготовленными примерами.
