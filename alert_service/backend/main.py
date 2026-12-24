@@ -4,7 +4,6 @@
 схема создаётся через Base.metadata.create_all; для эксплуатации нужна Alembic.
 """
 
-import json
 import logging
 import os
 from contextlib import asynccontextmanager
