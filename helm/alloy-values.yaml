@@ -72,7 +72,7 @@ alloy:
 
         stage.labels {
           values = {
-            level = ""
+            level = "level",
           }
         }
 
