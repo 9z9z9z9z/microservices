@@ -19,10 +19,12 @@ spec:
         app.kubernetes.io/name: rest-facade
         app.kubernetes.io/part-of: maintenance-alerts
         lab: lab5
+      annotations:
+        observability.example/enabled: "true"
     spec:
       containers:
         - name: rest-facade
-          image: docker.io/9z9z9z9z/maintenance-alert-facade:1.0.1
+          image: docker.io/9z9z9z9z/maintenance-alert-facade:1.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
