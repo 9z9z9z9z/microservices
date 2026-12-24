@@ -80,6 +80,14 @@ Kafka и KafkaNodePool должны быть Ready, broker Pod — Running/Ready
 Bootstrap Service доступен внутри кластера по адресу
 `lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092`.
 
+Фактическая проверка (24.12.2026):
+- Kafka `lab-kafka`: `Ready=True`, версия 4.3.2, metadata version `4.3-IV0`;
+- KafkaNodePool `dual-role`: 1 replica, роли controller и broker, node ID 0;
+- broker Pod `lab-kafka-dual-role-0`: `1/1 Running`;
+- Entity Operator: `2/2 Running`;
+- PVC `data-0-lab-kafka-dual-role-0`: `Bound`, 5 GiB;
+- bootstrap Service: `lab-kafka-kafka-bootstrap`, порт 9092.
+
 ## 3. Topics и DLQ
 
 Вариант 3:
@@ -98,7 +106,70 @@ kubectl wait kafkatopic/maintenance.events-dlq -n kafka --for=condition=Ready --
 kubectl get kafkatopic -n kafka
 ```
 
-Далее — консольная проверка, контракт event, интеграция FastAPI producer,
-consumer idempotency/DLQ, масштабирование partitions/consumers, consumer lag
-и подключение метрик/логов к стеку ЛР6. Фактические результаты добавлять в отчёт
-после выполнения экспериментов; не подменять их заранее подготовленными примерами.
+Фактический результат:
+
+| Topic | Partitions | Replication factor | Ready |
+|---|---:|---:|---|
+| `maintenance.events` | 3 | 1 | True |
+| `maintenance.events-dlq` | 1 | 1 | True |
+
+## 4. Проверка Console Producer / Consumer
+
+Для проверки использован образ брокера:
+
+```text
+quay.io/strimzi/kafka:1.4.0-kafka-4.3.2
+```
+
+Получение имени образа на VM (Fish):
+
+```fish
+set KAFKA_IMAGE (kubectl get pod lab-kafka-dual-role-0 -n kafka -o jsonpath='{.spec.containers[?(@.name=="kafka")].image}')
+echo $KAFKA_IMAGE
+```
+
+Producer запущен как временный Pod:
+
+```bash
+kubectl run kafka-producer -n kafka -it --rm=true --restart=Never --image=$KAFKA_IMAGE -- bin/kafka-console-producer.sh --bootstrap-server lab-kafka-kafka-bootstrap:9092 --topic maintenance.events --property parse.key=true --property key.separator=:
+```
+
+В Producer переданы следующие записи:
+
+```text
+EQ-001:{"test":"hello","id":"msg-1"}
+EQ-002:{"test":"hello","id":"msg-2"}
+EQ-001:{"test":"same-key","id":"msg-3"}
+```
+
+Consumer запущен с чтением с начала топика и ограничением в три сообщения:
+
+```bash
+kubectl run kafka-consumer -n kafka -it --rm=true --restart=Never --image=$KAFKA_IMAGE -- bin/kafka-console-consumer.sh --bootstrap-server lab-kafka-kafka-bootstrap:9092 --topic maintenance.events --from-beginning --property print.key=true --property key.separator=: --max-messages 3
+```
+
+Полученный фактический вывод:
+
+```text
+EQ-002:{"test":"hello","id":"msg-2"}
+EQ-001:{"test":"hello","id":"msg-1"}
+EQ-001:{"test":"same-key","id":"msg-3"}
+Processed a total of 3 messages
+```
+
+**Вывод:** Producer успешно записал сообщения в Kafka, Consumer прочитал все три.
+Два сообщения с ключом `EQ-001` прочитаны в порядке отправки (`msg-1`, затем
+`msg-3`). Сообщение с ключом `EQ-002` выведено раньше них, что допустимо:
+Kafka гарантирует порядок внутри одной партиции, но не глобальный порядок между
+разными партициями. Одинаковый ключ направляет записи в одну партицию.
+
+CLI предупредил, что параметр `--property` устаревает; это предупреждение не
+помешало выполнению проверки. Consumer завершился с результатом
+`Processed a total of 3 messages`.
+
+---
+
+Далее — контракт event, интеграция FastAPI producer, consumer idempotency/DLQ,
+масштабирование partitions/consumers, consumer lag и подключение метрик/логов
+к стеку ЛР6. Фактические результаты добавлять в отчёт после выполнения экспериментов;
+не подменять их заранее подготовленными примерами.
