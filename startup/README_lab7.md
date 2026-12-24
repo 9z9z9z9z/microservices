@@ -250,7 +250,7 @@ kubectl apply -f k8s/03-backend.yaml
 kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=240s
 kubectl get pods -n msa-v3-drlivsie -l app.kubernetes.io/name=backend -o wide
 kubectl get deployment backend -n msa-v3-drlivsie \
-  -o jsonpath='{.spec.template.spec.containers[0].image}{"\\n"}'
+  -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 ```
 
 ### Smoke test Producer
