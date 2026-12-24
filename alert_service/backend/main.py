@@ -368,7 +368,7 @@ async def create_alert(
     payload: AlertCreate,
     response: Response,
     request: Request,
- ) -> Alert:
+) -> Alert:
     # SQLAlchemy is synchronous in this project, so create and use its session
     # in a worker thread while awaiting the asynchronous Kafka producer.
     created = await run_in_threadpool(persist_alert, payload)
