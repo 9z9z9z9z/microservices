@@ -225,10 +225,10 @@ event ID и correlation ID. Event ID и correlation ID не используют
 ```bash
 docker build \
   -f alert_service/backend/Dockerfile \
-  -t 9z9z9z9z/maintenance-alert-backend:1.1.1 \
+  -t 9z9z9z9z/maintenance-alert-backend:1.1.2 \
   .
 
-docker push 9z9z9z9z/maintenance-alert-backend:1.1.1
+docker push 9z9z9z9z/maintenance-alert-backend:1.1.2
 ```
 
 В образ включаются корневой `requirements.txt`, `main.py`, `events.py` и
@@ -237,7 +237,7 @@ docker push 9z9z9z9z/maintenance-alert-backend:1.1.1
 ### Конфигурация и rollout
 
 В `k8s/03-backend.yaml` установлены:
-- image `maintenance-alert-backend:1.1.1`;
+- image `maintenance-alert-backend:1.1.2`;
 - `KAFKA_BOOTSTRAP_SERVERS=lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092`;
 - `KAFKA_TOPIC=maintenance.events`;
 - `KAFKA_REQUIRED=true`;
@@ -295,8 +295,14 @@ curl -i \
 совпадение `X-Event-ID` с `event_id` в Kafka доказывает, что был прочитан тот же event.
 Kafka key равен `aggregate_id`, а `correlation_id` сохраняет HTTP request ID.
 
-После smoke test backend logger настроен на уровень INFO, чтобы сообщения
-`Kafka producer started` и `kafka_event_published` были видны через `kubectl logs`.
+После smoke test для Backend был включён уровень INFO. При контрольной проверке
+24.12.2026 HTTP 201 и X-Event-ID подтверждали публикацию, а Worker обработал тот же
+`event_id` и `correlation_id`. При этом `kafka_event_published` отсутствовал в stdout:
+одного уровня INFO недостаточно без StreamHandler для прикладного logger.
+В версии backend `1.1.2` для `maintenance-alert-backend` добавлен StreamHandler
+с форматированием сообщения и отключено распространение в root logger, чтобы
+сообщения дочернего `maintenance-alert-backend.kafka` попадали в `kubectl logs`
+без дублирования. Это исправление требуется проверить после rollout.
 Предупреждения Kafka CLI о deprecated consumer options не повлияли на результат.
 
 ## 6. Consumer Worker: manual commit, PostgreSQL idempotency и DLQ
@@ -345,9 +351,9 @@ python -m pytest -q alert_service/tests
 
 docker build \
   -f alert_service/backend/Dockerfile \
-  -t 9z9z9z9z/maintenance-alert-backend:1.1.1 \
+  -t 9z9z9z9z/maintenance-alert-backend:1.1.2 \
   .
-docker push 9z9z9z9z/maintenance-alert-backend:1.1.1
+docker push 9z9z9z9z/maintenance-alert-backend:1.1.2
 
 docker build \
   -f alert_service/worker/Dockerfile \
@@ -356,7 +362,7 @@ docker build \
 docker push 9z9z9z9z/maintenance-alert-worker:1.0.0
 ```
 
-В backend `1.1.1` дополнительно включён уровень логирования INFO для сообщений
+В backend `1.1.2` дополнительно включён уровень логирования INFO для сообщений
 жизненного цикла Producer и подтверждённой публикации. Worker использует корневой
 `requirements.txt`, в котором есть `aiokafka`, `asyncpg` и `prometheus-client`.
 
@@ -442,6 +448,30 @@ Prometheus Target для сервиса `kafka-event-worker` должен име
 
 ---
 
-Далее — проверка duplicate event, масштабирование consumer group, эксперимент
-с consumer lag и подключение метрик/логов к стеку ЛР6. Фактические результаты
-добавлять после выполнения экспериментов; не подменять их заранее подготовленными примерами.
+### Контрольная проверка Backend → Kafka → Worker (24.12.2026)
+
+Тестовый POST с `X-Request-ID: lab7-backend-log-check-02` вернул HTTP 201,
+`X-Event-ID: d16590a4-7832-4d36-8ae2-6d1c8a30e81f`.
+Worker записал событие из `maintenance.events`, partition 0, offset 49, со значениями
+`event_id=d16590a4-7832-4d36-8ae2-6d1c8a30e81f` и
+`correlation_id=lab7-backend-log-check-02`. В PostgreSQL событие зарегистрировано.
+Это подтверждает публикацию и обработку, несмотря на отсутствие producer log в stdout
+версии 1.1.1. Для исправления создана версия backend `1.1.2`; после rollout нужно
+проверить наличие `kafka_event_published` в `kubectl logs` и Loki.
+
+Фактическая проверка Prometheus после восстановления backlog:
+- ServiceMonitor `kafka-event-worker` существует;
+- endpoints: `10.42.0.13:8001`, `10.42.0.14:8001`;
+- `up{namespace="msa-v3-drlivsie",service="kafka-event-worker"}` = 1 для обеих реплик;
+- `sum by (result) (kafka_events_processed_total)` = 60 для `result="processed"`;
+- `sum(kafka_event_processing_seconds_count)` = 60.
+
+Фактический backlog recovery:
+- до запуска Worker в Kafka ожидали 60 сообщений;
+- после запуска 2 реплик offsets достигли конца всех трёх партиций: 48, 14 и 6;
+- lag по всем партициям = 0;
+- PostgreSQL: `processed_kafka_events` = 64 и `alert_dispatch_log` = 64 (4 исходные + 60 новых).
+
+Далее — проверка исправления producer logging версии `1.1.2` и финальная проверка
+метрик/логов в Grafana/Loki. Фактические результаты добавлять после выполнения; не
+подменять их заранее подготовленными примерами.
