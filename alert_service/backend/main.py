@@ -35,6 +35,18 @@ from .kafka_producer import KafkaEventProducer
 logger = logging.getLogger("maintenance-alert-backend")
 logger.setLevel(logging.INFO)
 
+# Send Backend and child Kafka producer logs to the container's stderr/stdout.
+# Uvicorn configures its own loggers; it does not guarantee a handler for this
+# application logger. Child loggers (maintenance-alert-backend.kafka) propagate
+# to this handler.
+if not logger.handlers:
+    _stream_handler = logging.StreamHandler()
+    _stream_handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(_stream_handler)
+
+# Avoid duplicate application log lines via the root logger.
+logger.propagate = False
+
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "0.1.0")
 
