@@ -225,7 +225,7 @@ event ID и correlation ID. Event ID и correlation ID не используют
 ```bash
 docker build \
   -f alert_service/backend/Dockerfile \
-  -t 9z9z9z9z/maintenance-alert-backend:1.1.0 \
+  -t 9z9z9z9z/maintenance-alert-backend:1.1.1 \
   .
 
 docker push 9z9z9z9z/maintenance-alert-backend:1.1.0
