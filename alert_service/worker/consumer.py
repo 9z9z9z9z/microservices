@@ -11,7 +11,6 @@ from typing import Any
 
 import asyncpg
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from aiokafka.structs import OffsetAndMetadata, TopicPartition
 from prometheus_client import Counter, Histogram, start_http_server
 from pydantic import ValidationError
 
@@ -191,9 +190,7 @@ async def send_to_dlq(
 async def commit_message(consumer: AIOKafkaConsumer, message: Any) -> None:
     """Commit only this record's next offset, never fetched-but-unprocessed records."""
     partition = TopicPartition(message.topic, message.partition)
-    await consumer.commit(
-        {partition: OffsetAndMetadata(message.offset + 1, "")}
-    )
+    await consumer.commit({partition: message.offset + 1})
 
 
 async def run_worker() -> None:
