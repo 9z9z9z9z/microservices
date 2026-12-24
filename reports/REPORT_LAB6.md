@@ -3,11 +3,11 @@
 **Дисциплина:** Микросервисная архитектура  
 **Тема:** Мониторинг микросервисов в k3s с Prometheus, Grafana, Loki и Alloy  
 **Вариант:** 3 — оповещения об обслуживании оборудования  
-**Namespace приложения:** \`msa-v3-drlivsie\`  
-**Monitoring namespace:** \`monitoring\`  
-**Ветка:** \`lab6-v2\`
+**Namespace приложения:** `msa-v3-drlivsie`  
+**Monitoring namespace:** `monitoring`  
+**Ветка:** `lab6-v2`
 
-> Заполнять фактическими результатами после запуска \`startup/README_lab6.md\`. Не подменять
+> Заполнять фактическими результатами после запуска `startup/README_lab6.md`. Не подменять
 > фактические ответы ожидаемыми значениями. Не включать пароли, Kubernetes Secret, kubeconfig,
 > registry token или другие секреты.
 
@@ -17,7 +17,7 @@
 Kubernetes во время штатной работы, деградации и восстановления.
 
 Для ЛР6 инструментируется REST Facade из ЛР5, потому что она обслуживает HTTP маршрут
-\`/api/v1/notices/{notice_id}\` и возвращает HTTP 503/504 при проблеме gRPC-зависимости.
+`/api/v1/notices/{notice_id}` и возвращает HTTP 503/504 при проблеме gRPC-зависимости.
 
 ~~~text
 HTTP client
@@ -80,7 +80,7 @@ kubectl get pods,svc,pvc -n monitoring -o wide
 
 ## 4. Инструментирование FastAPI
 
-Файл: \`rest_facade/observability.py\`. Образ: \`9z9z9z9z/maintenance-alert-facade:1.0.2\`.
+Файл: `rest_facade/observability.py`. Образ: `9z9z9z9z/maintenance-alert-facade:1.0.2`.
 
 | Метрика | Тип | Labels / назначение |
 |---|---|---|
@@ -88,13 +88,13 @@ kubectl get pods,svc,pvc -n monitoring -o wide
 | http_request_duration_seconds | Histogram | method, route template; buckets включают 0.30 s |
 | http_requests_in_progress | Gauge | число запросов в обработке |
 
-Endpoint \`GET /metrics\` отдаёт метрики Prometheus. Для запроса регистрируются request ID,
-метод, route template, HTTP status, время обработки и имя Pod. Сам \`/metrics\` исключён
+Endpoint `GET /metrics` отдаёт метрики Prometheus. Для запроса регистрируются request ID,
+метод, route template, HTTP status, время обработки и имя Pod. Сам `/metrics` исключён
 из бизнес-метрик, чтобы scrape не учитывался как пользовательский запрос.
 
 **Обоснование кардинальности:** request ID и сырой URL с идентификатором уведомления не
 используются в labels. В метрике используется стабильный шаблон
-\`/api/v1/notices/{notice_id}\`. Request ID и фактический path хранятся как поля JSON-лога.
+`/api/v1/notices/{notice_id}`. Request ID и фактический path хранятся как поля JSON-лога.
 
 Вставить фрагмент кода и фактический вывод:
 
@@ -106,8 +106,8 @@ curl -fsS http://127.0.0.1:18000/metrics | grep -E '^http_(requests_total|reques
 ## 5. JSON logs и Alloy
 
 REST Facade пишет в stdout одну структурированную JSON запись на HTTP-запрос. Ключевые
-поля: \`timestamp\`, \`level\`, \`service\`, \`request_id\`, \`method\`, \`path\`, \`route\`,
-\`status_code\`, \`elapsed_ms\`, \`pod\`.
+поля: `timestamp`, `level`, `service`, `request_id`, `method`, `path`, `route`,
+`status_code`, `elapsed_ms`, `pod`.
 
 В Pod template REST Facade добавлена аннотация:
 
@@ -129,10 +129,10 @@ kubectl logs -n msa-v3-drlivsie deployment/rest-facade --tail=10
 
 ## 6. ServiceMonitor и Prometheus Target
 
-ServiceMonitor \`rest-facade\` находится в namespace \`msa-v3-drlivsie\`:
-- Service selector: \`app.kubernetes.io/name: rest-facade\`;
-- HTTP port name: \`http\`;
-- metrics path: \`/metrics\`;
+ServiceMonitor `rest-facade` находится в namespace `msa-v3-drlivsie`:
+- Service selector: `app.kubernetes.io/name: rest-facade`;
+- HTTP port name: `http`;
+- metrics path: `/metrics`;
 - scrape interval: 15s;
 - relabelings добавляют namespace и service.
 
@@ -200,7 +200,7 @@ up{namespace="msa-v3-drlivsie",service="rest-facade"}
 
 ## 8. Dashboard
 
-ConfigMap: \`k8s/lab6/dashboard-configmap.yaml\`. Dashboard: **Maintenance Alerts - Observability**.
+ConfigMap: `k8s/lab6/dashboard-configmap.yaml`. Dashboard: **Maintenance Alerts - Observability**.
 
 Панели:
 1. HTTP requests per second (RPS);
@@ -212,7 +212,7 @@ ConfigMap: \`k8s/lab6/dashboard-configmap.yaml\`. Dashboard: **Maintenance Alert
 
 ## 9. PrometheusRule и алерты
 
-Файл: \`k8s/lab6/prometheus-rule.yaml\`.
+Файл: `k8s/lab6/prometheus-rule.yaml`.
 
 | Alert | Условие | Window | for | Роль |
 |---|---|---:|---:|---|
@@ -253,14 +253,14 @@ JSON-логи, при исправной зависимости большинс
 
 **Гипотеза:** задержка gRPC 1000 ms приведёт к превышению deadline REST Facade 300 ms и p95 > 0.30 s.
 
-Действие: установить \`TEST_DELAY_MS=1000\`, дождаться rollout, выполнить нагрузку 120/6.
+Действие: установить `TEST_DELAY_MS=1000`, дождаться rollout, выполнить нагрузку 120/6.
 Фактический результат: [HTTP-коды, p95, график, JSON log].
 
 Состояние основного alert:
 - Pending: [фактический результат];
 - Firing: [фактический результат].
 
-Восстановление: установить \`TEST_DELAY_MS=0\`, дождаться rollout, повторить нагрузку 120/6.
+Восстановление: установить `TEST_DELAY_MS=0`, дождаться rollout, повторить нагрузку 120/6.
 Фактический p95 после восстановления: [значение]. Состояние основного alert: Inactive
 [фактический скриншот].
 
@@ -294,7 +294,7 @@ kubectl get endpointslices -n msa-v3-drlivsie -l kubernetes.io/service-name=doma
 ~~~
 
 Повторная нагрузка и ответ API: [фактический результат]. Подтвердить Ready endpoints и HTTP 200.
-Итоговые настройки: 2 реплики, \`TEST_DELAY_MS=0\`, \`TEST_FAIL_GET_ATTEMPTS=0\`.
+Итоговые настройки: 2 реплики, `TEST_DELAY_MS=0`, `TEST_FAIL_GET_ATTEMPTS=0`.
 
 ## 13. Ошибка и диагностика
 
@@ -335,7 +335,7 @@ gRPC dependency восстановлена.]
 6. Почему request ID нельзя использовать как label Prometheus и Loki?
 7. Чем шаблон маршрута отличается от полного URL с идентификатором?
 8. Почему пустой PromQL результат нельзя автоматически считать нулём?
-9. Какова роль поля \`for\` в алерте?
+9. Какова роль поля `for` в алерте?
 10. Как различаются Pending, Firing и Inactive?
 11. Почему сбор логов в шаблоне ограничен аннотацией Pod?
 12. Какие данные нужно сопоставить, чтобы объяснить рост 5xx?

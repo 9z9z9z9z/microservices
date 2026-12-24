@@ -1,10 +1,10 @@
 # Лабораторная работа № 6 — мониторинг FastAPI в k3s
 
-Ветка: \`lab6-v2\`. Вариант: 3 — оповещения об обслуживании оборудования.
+Ветка: `lab6-v2`. Вариант: 3 — оповещения об обслуживании оборудования.
 
 Мониторинг добавляется к работающему проекту ЛР5. Инструментируется только REST Facade
-(\`rest-facade\`), который принимает \`/api/v1/notices/{notice_id}\` и вызывает gRPC.
-Ресурсы ЛР4, PostgreSQL, \`domain-grpc\`, Nginx Gateway и существующий API не заменяются.
+(`rest-facade`), который принимает `/api/v1/notices/{notice_id}` и вызывает gRPC.
+Ресурсы ЛР4, PostgreSQL, `domain-grpc`, Nginx Gateway и существующий API не заменяются.
 
 ## 0. Получить актуальную ветку
 
@@ -17,20 +17,20 @@ git pull --ff-only origin lab6-v2
 git branch --show-current
 ~~~
 
-Последняя команда должна вывести \`lab6-v2\`.
+Последняя команда должна вывести `lab6-v2`.
 
 ## 1. Параметры варианта и стенда
 
 | Параметр | Значение |
 |---|---|
 | Вариант | 3 — оповещения об обслуживании |
-| Namespace приложения | \`msa-v3-drlivsie\` |
-| Сервис для метрик | \`rest-facade\` |
-| HTTP route | \`/api/v1/notices/{notice_id}\` |
+| Namespace приложения | `msa-v3-drlivsie` |
+| Сервис для метрик | `rest-facade` |
+| HTTP route | `/api/v1/notices/{notice_id}` |
 | p95 latency | 0.30 секунды |
 | Доля HTTP 5xx | 0.04 (4%) |
 | Нагрузка | 120 запросов, параллелизм 6 |
-| Monitoring namespace | \`monitoring\` |
+| Monitoring namespace | `monitoring` |
 | Сбор метрик | Prometheus + ServiceMonitor |
 | Сбор логов | Alloy DaemonSet → Loki |
 | UI | Grafana через port-forward |
@@ -65,7 +65,7 @@ curl -k -i -H 'X-Request-ID: lab6-baseline-01' \\
   https://alerts.lab.local/api/v1/notices/alert-001
 ~~~
 
-Ожидается HTTP 200 и JSON с \`id=alert-001\`. Не выводить содержимое Secret и не добавлять
+Ожидается HTTP 200 и JSON с `id=alert-001`. Не выводить содержимое Secret и не добавлять
 пароли, kubeconfig или registry token в Git.
 
 ## 2. Собрать и опубликовать инструментированный REST Facade
@@ -84,7 +84,7 @@ docker push 9z9z9z9z/maintenance-alert-facade:1.0.2
 docker buildx imagetools inspect docker.io/9z9z9z9z/maintenance-alert-facade:1.0.2
 ~~~
 
-Образ содержит \`prometheus-client\`, endpoint \`/metrics\`, Counter, Histogram, Gauge
+Образ содержит `prometheus-client`, endpoint `/metrics`, Counter, Histogram, Gauge
 и JSON request log. Запускается один Uvicorn worker в каждом Pod.
 
 В Ubuntu VM, из корня актуального репозитория:
@@ -101,8 +101,8 @@ kubectl get pod -n msa-v3-drlivsie -l app=rest-facade --show-labels
 observability.example/enabled: "true"
 ~~~
 
-Ветка ЛР6 обновляет только REST Facade: image tag становится \`1.0.2\`, а Service сохраняет
-имя порта \`http\` и метку \`app.kubernetes.io/name: rest-facade\`. Это нужно для ServiceMonitor
+Ветка ЛР6 обновляет только REST Facade: image tag становится `1.0.2`, а Service сохраняет
+имя порта `http` и метку `app.kubernetes.io/name: rest-facade`. Это нужно для ServiceMonitor
 и фильтра Alloy.
 
 ## 3. Добавить Helm repositories
@@ -140,7 +140,7 @@ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \\
 ~~~
 
 В values заданы:
-- Prometheus с retention 6h и PVC через \`local-path\`;
+- Prometheus с retention 6h и PVC через `local-path`;
 - Grafana с PVC и Loki datasource;
 - kube-state-metrics и node-exporter;
 - отключены отдельные ServiceMonitor etcd, kube-controller-manager и kube-scheduler,
@@ -165,7 +165,7 @@ helm upgrade --install alloy grafana/alloy \\
 
 Loki работает в monolithic режиме с одной репликой и filesystem PVC. Alloy разворачивается
 как DaemonSet и собирает только Pod с аннотацией
-\`observability.example/enabled: "true"\`. Для production такая одноузловая схема не является
+`observability.example/enabled: "true"`. Для production такая одноузловая схема не является
 высокодоступной; в лабораторной используется для ограниченного набора учебных данных.
 
 Проверить releases, Pod и PVC:
@@ -190,15 +190,15 @@ kubectl get servicemonitor,prometheusrule -n msa-v3-drlivsie
 kubectl get configmap rest-facade-observability-dashboard -n monitoring
 ~~~
 
-ServiceMonitor выбирает Service \`rest-facade\` по метке \`app.kubernetes.io/name\`,
-опрашивает именованный порт \`http\` по пути \`/metrics\` каждые 15 секунд и добавляет
-labels \`namespace\` и \`service\` к временным рядам.
+ServiceMonitor выбирает Service `rest-facade` по метке `app.kubernetes.io/name`,
+опрашивает именованный порт `http` по пути `/metrics` каждые 15 секунд и добавляет
+labels `namespace` и `service` к временным рядам.
 
 PrometheusRule содержит два правила:
 - основной алерт p95 latency > 0.30 s;
 - дополнительный алерт доли HTTP 5xx > 0.04.
 
-Оба используют окно 2 минуты и \`for: 1m\`. Основной алерт необходимо показать в состояниях
+Оба используют окно 2 минуты и `for: 1m`. Основной алерт необходимо показать в состояниях
 Pending → Firing → Inactive. Дополнительный алерт должен быть загружен; его срабатывание
 не обязательно.
 
@@ -220,12 +220,12 @@ curl -fsS http://127.0.0.1:18000/metrics | grep -E '^http_(requests_total|reques
 ~~~
 
 В выводе должны присутствовать:
-- \`http_requests_total\` — Counter завершенных запросов;
-- \`http_request_duration_seconds_bucket\`, \`_count\`, \`_sum\` — Histogram;
-- \`http_requests_in_progress\` — Gauge.
+- `http_requests_total` — Counter завершенных запросов;
+- `http_request_duration_seconds_bucket`, `_count`, `_sum` — Histogram;
+- `http_requests_in_progress` — Gauge.
 
 Для проверки Prometheus Target открыть Grafana или Prometheus и убедиться, что target
-\`rest-facade\` имеет статус **UP**. После применения ServiceMonitor подождать не менее
+`rest-facade` имеет статус **UP**. После применения ServiceMonitor подождать не менее
 двух интервалов scrape.
 
 ## 8. Открыть Grafana и Prometheus без публикации Service
@@ -248,7 +248,7 @@ kubectl port-forward --address 0.0.0.0 -n monitoring svc/monitoring-grafana 3000
 http://<IP-адрес-VM>:3000
 ~~~
 
-Логин Grafana: \`admin\`. Получить пароль из Secret в Ubuntu VM:
+Логин Grafana: `admin`. Получить пароль из Secret в Ubuntu VM:
 
 ~~~bash
 kubectl get secret -n monitoring monitoring-grafana \\
@@ -266,7 +266,7 @@ kubectl port-forward --address 0.0.0.0 -n monitoring \\
   svc/monitoring-kube-prometheus-prometheus 9090:9090
 ~~~
 
-Открыть на Linux Mint \`http://<IP-адрес-VM>:9090\`. Использовать только в приватной сети
+Открыть на Linux Mint `http://<IP-адрес-VM>:9090`. Использовать только в приватной сети
 виртуальной машины; не настраивать публикацию портов в Интернет. Остановить port-forward
 сочетанием Ctrl+C.
 
@@ -275,7 +275,7 @@ kubectl port-forward --address 0.0.0.0 -n monitoring \\
 - **Explore → Prometheus** для PromQL;
 - **Explore → Loki** для LogQL.
 
-В дашборде выбрать namespace \`msa-v3-drlivsie\` и service \`rest-facade\`.
+В дашборде выбрать namespace `msa-v3-drlivsie` и service `rest-facade`.
 
 ## 9. PromQL и LogQL
 
@@ -332,8 +332,8 @@ up{namespace="msa-v3-drlivsie",service="rest-facade"}
 {namespace="msa-v3-drlivsie",service="rest-facade"} | json | status_code >= 500
 ~~~
 
-\`request_id\` и полный URL не являются labels ни Prometheus, ни Loki. Они остаются полями JSON
-лога. В метриках применяется шаблон маршрута \`/api/v1/notices/{notice_id}\`, чтобы не создавать
+`request_id` и полный URL не являются labels ни Prometheus, ни Loki. Они остаются полями JSON
+лога. В метриках применяется шаблон маршрута `/api/v1/notices/{notice_id}`, чтобы не создавать
 ряд для каждого ID уведомления.
 
 ## 10. Базовая нагрузка — 120 запросов, параллелизм 6
@@ -341,7 +341,7 @@ up{namespace="msa-v3-drlivsie",service="rest-facade"}
 Нагрузку направляем на Service REST Facade через port-forward, а не через Nginx Gateway:
 Gateway ЛР5 имеет собственный лимит 10 запросов/с, который исказил бы замер p95 приложения.
 
-Оставить port-forward из пункта 7 активным. В Ubuntu VM, из корня репозитория:
+Оставить port-forward из пункта 7 активным. Выполнять скрипт в Ubuntu VM, потому что адрес 127.0.0.1 относится к VM, где запущен kubectl port-forward. Команды можно запускать из Fish через `env`. В корне репозитория:
 
 ~~~bash
 env BASE_URL=http://127.0.0.1:18000 \\
@@ -382,7 +382,7 @@ env BASE_URL=http://127.0.0.1:18000 \\
 
 Окно выражения — 2 минуты. После появления Firing сохранить скриншот с именем алерта,
 состоянием и временным диапазоном. Если p95 не выше порога, проверить именно ряд с route
-\`/api/v1/notices/{notice_id}\`, а не снижать порог.
+`/api/v1/notices/{notice_id}`, а не снижать порог.
 
 Сбросить задержку:
 
@@ -418,7 +418,7 @@ env BASE_URL=http://127.0.0.1:18000 \\
 ~~~
 
 Ожидаются HTTP 503; в Prometheus должна возрасти доля 5xx, в Loki — JSON события
-с теми же \`request_id\`, временем и \`status_code=503\`. Дополнительный 5xx alert
+с теми же `request_id`, временем и `status_code=503`. Дополнительный 5xx alert
 может перейти Pending/Firing, но это не обязательная часть варианта. Сопоставить
 график с EndpointSlice и логами.
 
@@ -454,7 +454,7 @@ kubectl get endpointslices -n msa-v3-drlivsie
 kubectl logs -n monitoring daemonset/alloy --tail=60
 ~~~
 
-Проверить, что \`rest-facade\` и обе реплики \`domain-grpc\` Ready, а Alloy, Loki, Prometheus
+Проверить, что `rest-facade` и обе реплики `domain-grpc` Ready, а Alloy, Loki, Prometheus
 и Grafana работают. Сохранить скриншоты Target Up, dashboard, PromQL/LogQL и трех состояний
-основного alert. Не удалять PVC или namespace \`monitoring\`.
+основного alert. Не удалять PVC или namespace `monitoring`.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-BASE_URL=${BASE_URL:-https://alerts.lab.local}
+BASE_URL=${BASE_URL:-http://127.0.0.1:18000}
 REQUEST_PATH=${REQUEST_PATH:-/api/v1/notices/alert-001}
 REQUESTS=${REQUESTS:-120}
 PARALLELISM=${PARALLELISM:-6}
