@@ -1,18 +1,15 @@
 """REST facade translating HTTP requests and errors to/from unary gRPC."""
 
 import logging
-from uuid import uuid4
 
 import grpc
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 import grpc_client
+from observability import configure_observability
 
-logging.basicConfig(
-    level="INFO",
-    format="%(asctime)s %(levelname)s %(message)s",
-)
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger("rest-facade")
 
 app = FastAPI(
@@ -20,6 +17,7 @@ app = FastAPI(
     version="1.0.0",
     description="REST API Gateway facade over alerts.v1.NoticeService.",
 )
+configure_observability(app, service_name="rest-facade")
 
 STATUS_TO_HTTP = {
     grpc.StatusCode.INVALID_ARGUMENT: 400,
@@ -30,22 +28,6 @@ STATUS_TO_HTTP = {
     grpc.StatusCode.PERMISSION_DENIED: 403,
     grpc.StatusCode.UNAUTHENTICATED: 401,
 }
-
-
-@app.middleware("http")
-async def correlation_middleware(request: Request, call_next):
-    request_id = request.headers.get("x-request-id") or str(uuid4())
-    request.state.request_id = request_id
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    logger.info(
-        "request_id=%s http_method=%s path=%s http_status=%s",
-        request_id,
-        request.method,
-        request.url.path,
-        response.status_code,
-    )
-    return response
 
 
 def translate_rpc_error(exc: grpc.RpcError, request_id: str) -> HTTPException:
@@ -71,6 +53,7 @@ def health_ready():
     # Keep the facade routable during a gRPC outage so it can translate
     # UNAVAILABLE into HTTP 503. This probe checks the local HTTP process only.
     return {"status": "ready", "service": "rest-facade"}
+
 
 @app.get("/api/v1/notices/{notice_id}", tags=["notices"])
 def get_notice(notice_id: str, request: Request):

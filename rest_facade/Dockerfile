@@ -20,7 +20,8 @@ RUN mkdir -p /app/generated \
 
 COPY rest_facade/main.py ./main.py
 COPY rest_facade/grpc_client.py ./grpc_client.py
+COPY rest_facade/observability.py ./observability.py
 ENV PYTHONPATH=/app/generated:/app
 
 EXPOSE 8000
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
