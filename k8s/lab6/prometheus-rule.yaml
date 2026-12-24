@@ -1,0 +1,54 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rest-facade-observability
+  namespace: msa-v3-drlivsie
+  labels:
+    app.kubernetes.io/part-of: maintenance-alerts
+    app.kubernetes.io/name: rest-facade
+spec:
+  groups:
+    - name: rest-facade.rules
+      rules:
+        - alert: MaintenanceNoticeHighP95Latency
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(http_request_duration_seconds_bucket{
+                  namespace="msa-v3-drlivsie",
+                  service="rest-facade",
+                  route="/api/v1/notices/{notice_id}"
+                }[2m])
+              )
+            ) > 0.30
+          for: 1m
+          labels:
+            severity: warning
+            service: rest-facade
+          annotations:
+            summary: "Высокая p95 задержка REST Facade"
+            description: "p95 GET /api/v1/notices/{notice_id} выше 0.30 секунды более одной минуты."
+
+        - alert: MaintenanceNoticeHigh5xxRatio
+          expr: |
+            sum(rate(http_requests_total{
+              namespace="msa-v3-drlivsie",
+              service="rest-facade",
+              status=~"5.."
+            }[2m]))
+            /
+            clamp_min(
+              sum(rate(http_requests_total{
+                namespace="msa-v3-drlivsie",
+                service="rest-facade"
+              }[2m])),
+              0.001
+            ) > 0.04
+          for: 1m
+          labels:
+            severity: warning
+            service: rest-facade
+          annotations:
+            summary: "Высокая доля HTTP 5xx в REST Facade"
+            description: "Доля HTTP 5xx превышает 4 процента более одной минуты."
