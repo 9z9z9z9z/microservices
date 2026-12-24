@@ -324,40 +324,41 @@ def patch_alert(alert_id: str, payload: AlertPatch, db: DbSession) -> Alert:
     return updated
 
 
-def persist_alert(payload: AlertCreate, db: Session) -> Alert:
-    """Persist the business record before publishing its event."""
-    try:
-        with db.begin():
-            duplicate_id = db.scalar(
-                select(AlertRecord.id).where(
-                    AlertRecord.alert_code == payload.alert_code,
-                    AlertRecord.description == payload.description,
-                    AlertRecord.status == "open",
-                ).limit(1)
-            )
-            if duplicate_id is not None:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Open alert with this code already exists",
+def persist_alert(payload: AlertCreate) -> Alert:
+    """Persist the business record in a worker thread before publishing its event."""
+    with SessionLocal() as db:
+        try:
+            with db.begin():
+                duplicate_id = db.scalar(
+                    select(AlertRecord.id).where(
+                        AlertRecord.alert_code == payload.alert_code,
+                        AlertRecord.description == payload.description,
+                        AlertRecord.status == "open",
+                    ).limit(1)
                 )
+                if duplicate_id is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Open alert with this code already exists",
+                    )
 
-            record = AlertRecord(
-                id=str(uuid4()),
-                alert_code=payload.alert_code,
-                description=payload.description,
-                severity=payload.severity,
-                status="open",
-            )
-            db.add(record)
-            db.flush()
-            created = as_dto(record)
-    except IntegrityError as exc:
-        # Covers two concurrent requests that both passed the pre-check.
-        db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Open alert with this code already exists",
-        ) from exc
+                record = AlertRecord(
+                    id=str(uuid4()),
+                    alert_code=payload.alert_code,
+                    description=payload.description,
+                    severity=payload.severity,
+                    status="open",
+                )
+                db.add(record)
+                db.flush()
+                created = as_dto(record)
+        except IntegrityError as exc:
+            # Covers two concurrent requests that both passed the pre-check.
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Open alert with this code already exists",
+            ) from exc
 
     return created
 
@@ -367,11 +368,10 @@ async def create_alert(
     payload: AlertCreate,
     response: Response,
     request: Request,
-    db: DbSession,
-) -> Alert:
-    # SQLAlchemy is synchronous in this project, so keep its transaction off
-    # the ASGI event loop while awaiting the asynchronous Kafka producer.
-    created = await run_in_threadpool(persist_alert, payload, db)
+ ) -> Alert:
+    # SQLAlchemy is synchronous in this project, so create and use its session
+    # in a worker thread while awaiting the asynchronous Kafka producer.
+    created = await run_in_threadpool(persist_alert, payload)
 
     request_id = getattr(request.state, "request_id", str(uuid4()))
     event = build_alert_created_event(
