@@ -4,6 +4,8 @@
 схема создаётся через Base.metadata.create_all; для эксплуатации нужна Alembic.
 """
 
+import json
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -26,6 +28,12 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
+from starlette.concurrency import run_in_threadpool
+
+from .events import build_alert_created_event
+from .kafka_producer import KafkaEventProducer
+
+logger = logging.getLogger("maintenance-alert-backend")
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "maintenance-alert-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "0.1.0")
@@ -166,9 +174,45 @@ def initialize_database() -> None:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(application: FastAPI):
     initialize_database()
-    yield
+
+    application.state.kafka_required = (
+        os.getenv("KAFKA_REQUIRED", "false").strip().lower() in {"1", "true", "yes"}
+    )
+    application.state.kafka_producer = None
+
+    bootstrap_servers = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip()
+    topic = os.getenv("KAFKA_TOPIC", "").strip()
+    producer = None
+
+    if bootstrap_servers and topic:
+        producer = KafkaEventProducer.from_environment()
+        application.state.kafka_producer = producer
+        try:
+            await producer.start()
+            logger.info("Kafka producer started; topic=%s", topic)
+        except Exception:
+            # Keep HTTP API online. publish() retries startup and the request
+            # receives HTTP 503 if Kafka is still unavailable.
+            logger.exception(
+                "Kafka producer could not connect during startup; will retry on publish"
+            )
+    elif application.state.kafka_required:
+        logger.error(
+            "Kafka is required but KAFKA_BOOTSTRAP_SERVERS or KAFKA_TOPIC is missing"
+        )
+    else:
+        logger.warning(
+            "Kafka publishing is disabled because KAFKA_BOOTSTRAP_SERVERS/KAFKA_TOPIC "
+            "are not configured (expected for isolated local tests)"
+        )
+
+    try:
+        yield
+    finally:
+        if producer is not None:
+            await producer.stop()
 
 
 app = FastAPI(
@@ -280,8 +324,8 @@ def patch_alert(alert_id: str, payload: AlertPatch, db: DbSession) -> Alert:
     return updated
 
 
-@app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED, tags=["alerts"])
-def create_alert(payload: AlertCreate, response: Response, request: Request, db: DbSession) -> Alert:
+def persist_alert(payload: AlertCreate, db: Session) -> Alert:
+    """Persist the business record before publishing its event."""
     try:
         with db.begin():
             duplicate_id = db.scalar(
@@ -315,6 +359,80 @@ def create_alert(payload: AlertCreate, response: Response, request: Request, db:
             detail="Open alert with this code already exists",
         ) from exc
 
+    return created
+
+
+@app.post("/alerts", response_model=Alert, status_code=status.HTTP_201_CREATED, tags=["alerts"])
+async def create_alert(
+    payload: AlertCreate,
+    response: Response,
+    request: Request,
+    db: DbSession,
+) -> Alert:
+    # SQLAlchemy is synchronous in this project, so keep its transaction off
+    # the ASGI event loop while awaiting the asynchronous Kafka producer.
+    created = await run_in_threadpool(persist_alert, payload, db)
+
+    request_id = getattr(request.state, "request_id", str(uuid4()))
+    event = build_alert_created_event(
+        alert_id=created.id,
+        equipment_id=created.alert_code,
+        description=created.description,
+        severity=created.severity,
+        status=created.status,
+        correlation_id=request_id,
+    )
+
+    producer = getattr(request.app.state, "kafka_producer", None)
+    kafka_required = getattr(request.app.state, "kafka_required", False)
+
+    if producer is not None:
+        try:
+            await producer.publish(event)
+            response.headers["X-Event-ID"] = str(event.event_id)
+        except Exception as exc:
+            logger.exception(
+                "Kafka publication failed: alert_id=%s event_id=%s correlation_id=%s",
+                created.id,
+                event.event_id,
+                request_id,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "message": (
+                        "Alert was saved in PostgreSQL, but Kafka event publication failed"
+                    ),
+                    "alert_id": created.id,
+                    "event_id": str(event.event_id),
+                },
+            ) from exc
+    elif kafka_required:
+        logger.error(
+            "Kafka is required but producer is unavailable: alert_id=%s event_id=%s "
+            "correlation_id=%s",
+            created.id,
+            event.event_id,
+            request_id,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": "Alert was saved in PostgreSQL, but Kafka producer is unavailable",
+                "alert_id": created.id,
+                "event_id": str(event.event_id),
+            },
+        )
+    else:
+        # Isolated unit tests/local runs without Kafka keep the original HTTP
+        # behavior. The Kubernetes Deployment sets KAFKA_REQUIRED=true.
+        logger.warning(
+            "Kafka publishing skipped: alert_id=%s event_id=%s correlation_id=%s",
+            created.id,
+            event.event_id,
+            request_id,
+        )
+
     # When called through the /api reverse-proxy prefix, return a usable public URI.
     public_prefix = request.headers.get("X-Forwarded-Prefix", "").rstrip("/")
     response.headers["Location"] = f"{public_prefix}/alerts/{created.id}"
@@ -344,6 +462,7 @@ def acknowledge_alert(alert_id: str, db: DbSession) -> Alert:
 @app.middleware("http")
 async def add_diagnostic_headers(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID", str(uuid4()))
+    request.state.request_id = request_id
     started = perf_counter()
     response = await call_next(request)
     response.headers["X-Request-ID"] = request_id
