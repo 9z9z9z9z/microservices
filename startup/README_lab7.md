@@ -167,9 +167,122 @@ CLI предупредил, что параметр `--property` устарев�
 помешало выполнению проверки. Consumer завершился с результатом
 `Processed a total of 3 messages`.
 
+## 5. Контракт события и FastAPI Producer
+
+Producer реализован в `alert_service/backend/kafka_producer.py`, контракт события —
+в `alert_service/backend/events.py`. Для отправки используется `aiokafka` 0.15.x.
+В FastAPI Producer создаётся один раз в `lifespan`, запускается при старте приложения
+и закрывается при завершении. На каждый HTTP-запрос новый Kafka client не создаётся.
+
+### Контракт варианта 3
+
+`maintenance.alert.created`, версия 1:
+
+```json
+{
+  "event_id": "uuid",
+  "event_type": "maintenance.alert.created",
+  "event_version": 1,
+  "occurred_at": "2026-12-24T15:00:00Z",
+  "aggregate_id": "press-07",
+  "correlation_id": "lab7-producer-001",
+  "payload": {
+    "alert_id": "alert-uuid",
+    "equipment_id": "press-07",
+    "description": "TEMP_HIGH",
+    "severity": "critical",
+    "status": "open"
+  }
+}
+```
+
+В текущем API идентификатор оборудования хранится в поле `alert_code`; в событии
+он публикуется как `equipment_id` и `aggregate_id`. Kafka key — UTF-8 bytes
+от `aggregate_id`. Событие формируется только после успешной валидации и commit
+транзакции создания оповещения в PostgreSQL.
+
+Producer использует `acks=all`, `enable_idempotence=True`, сериализацию JSON
+в UTF-8 и Kafka headers `event_id`, `event_type`, `correlation_id`.
+После подтверждённой отправки в лог записываются topic, partition, offset,
+event ID и correlation ID. Event ID и correlation ID не используются как labels метрик.
+
+Если Producer не может опубликовать обязательное событие, API возвращает HTTP 503.
+В ответе указываются `alert_id` и `event_id`, поскольку бизнес-запись к этому моменту
+уже сохранена. Это намеренно демонстрирует риск двойной записи: PostgreSQL commit
+может пройти, а Kafka publish — завершиться ошибкой. Повторный POST может получить
+409 из-за существующего открытого оповещения. Transactional Outbox, где событие
+сохраняется в той же транзакции PostgreSQL, снижает этот риск; для основной части
+ЛР достаточно объяснить проблему и механизм Outbox.
+
+При локальном запуске/pytest без `KAFKA_BOOTSTRAP_SERVERS` Producer отключён,
+чтобы unit-тесты не требовали работающего брокера. В Kubernetes задан
+`KAFKA_REQUIRED=true`: отсутствие Producer или ошибка публикации приводят к HTTP 503.
+
+### Сборка и публикация backend image
+
+На Linux Mint (хост), из корня репозитория:
+
+```bash
+docker build \
+  -f alert_service/backend/Dockerfile \
+  -t 9z9z9z9z/maintenance-alert-backend:1.1.0 \
+  .
+
+docker push 9z9z9z9z/maintenance-alert-backend:1.1.0
+```
+
+В образ включаются корневой `requirements.txt`, `main.py`, `events.py` и
+`kafka_producer.py`.
+
+### Конфигурация и rollout
+
+В `k8s/03-backend.yaml` установлены:
+- image `maintenance-alert-backend:1.1.0`;
+- `KAFKA_BOOTSTRAP_SERVERS=lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092`;
+- `KAFKA_TOPIC=maintenance.events`;
+- `KAFKA_REQUIRED=true`;
+- Pod annotation `observability.example/enabled: "true"` для сбора логов Alloy.
+
+После публикации образа, на Ubuntu Server VM:
+
+```bash
+kubectl apply -f k8s/03-backend.yaml
+kubectl rollout status deployment/backend -n msa-v3-drlivsie --timeout=240s
+kubectl get pods -n msa-v3-drlivsie -l app.kubernetes.io/name=backend -o wide
+kubectl get deployment backend -n msa-v3-drlivsie \
+  -o jsonpath='{.spec.template.spec.containers[0].image}{"\\n"}'
+```
+
+### Smoke test Producer
+
+На Ubuntu Server VM в первом терминале:
+
+```bash
+kubectl port-forward -n msa-v3-drlivsie svc/backend 18080:8000
+```
+
+Во втором терминале VM отправить уникальное тестовое оповещение:
+
+```bash
+curl -i \
+  -H 'X-Request-ID: lab7-producer-001' \
+  -H 'Content-Type: application/json' \
+  -d '{"alert_code":"lab7-equipment-001","description":"TEMP_HIGH","severity":"critical"}' \
+  http://127.0.0.1:18080/alerts
+```
+
+При успехе ожидается HTTP 201, ответ с созданным alert и заголовки
+`X-Request-ID`, `X-Event-ID`. Следует проверить, что в логах backend есть
+`kafka_event_published` с тем же correlation ID и что событие присутствует
+в `maintenance.events`. Если запрос вернул 503, сначала проверить backend logs,
+не отправлять повторно такой же POST без проверки записи в PostgreSQL и Kafka.
+
+Тестовый `alert_code` должен быть уникальным. Для повторного прогона изменить
+`lab7-equipment-001` на новое значение.
+
 ---
 
-Далее — контракт event, интеграция FastAPI producer, consumer idempotency/DLQ,
-масштабирование partitions/consumers, consumer lag и подключение метрик/логов
-к стеку ЛР6. Фактические результаты добавлять в отчёт после выполнения экспериментов;
-не подменять их заранее подготовленными примерами.
+Далее — отдельный Consumer Deployment, ручной commit offset, идемпотентная обработка
+через PostgreSQL и DLQ. Затем — масштабирование consumer group, эксперимент с lag
+и подключение метрик/логов к стеку ЛР6. Фактические результаты экспериментов
+добавлять после выполнения; не подменять их заранее подготовленными примерами.
