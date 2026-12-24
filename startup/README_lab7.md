@@ -228,7 +228,7 @@ docker build \
   -t 9z9z9z9z/maintenance-alert-backend:1.1.1 \
   .
 
-docker push 9z9z9z9z/maintenance-alert-backend:1.1.0
+docker push 9z9z9z9z/maintenance-alert-backend:1.1.1
 ```
 
 В образ включаются корневой `requirements.txt`, `main.py`, `events.py` и
@@ -237,7 +237,7 @@ docker push 9z9z9z9z/maintenance-alert-backend:1.1.0
 ### Конфигурация и rollout
 
 В `k8s/03-backend.yaml` установлены:
-- image `maintenance-alert-backend:1.1.0`;
+- image `maintenance-alert-backend:1.1.1`;
 - `KAFKA_BOOTSTRAP_SERVERS=lab-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092`;
 - `KAFKA_TOPIC=maintenance.events`;
 - `KAFKA_REQUIRED=true`;
@@ -340,6 +340,7 @@ exactly-once.
 
 ```bash
 git pull --ff-only origin lab7-v2
+python -m pip install -r requirements.txt
 python -m pytest -q alert_service/tests
 
 docker build \
