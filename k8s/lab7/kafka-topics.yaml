@@ -1,0 +1,32 @@
+# Вариант 3: оповещения об обслуживании оборудования.
+# Key = equipment_id (в приложении это alert_code), чтобы события одного
+# оборудования сохраняли порядок внутри одной partition.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: maintenance.events
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: lab-kafka
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 3600000
+    cleanup.policy: delete
+---
+# DLQ для невалидных event envelope; исходное значение и причина
+# сохраняются consumer'ом в payload сообщения DLQ.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: maintenance.events-dlq
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: lab-kafka
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 86400000
+    cleanup.policy: delete
