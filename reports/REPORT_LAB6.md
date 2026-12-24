@@ -48,39 +48,11 @@ HTTP client
 | Prometheus retention | 6h |
 | Loki retention | 24h |
 
-Фактические характеристики кластера:
-
-| Параметр | Фактическое значение |
-|---|---|
-| Kubernetes / k3s version | [вставить] |
-| Helm version | [вставить] |
-| VM OS / kernel | Ubuntu Server 24.04.5 LTS / [вставить] |
-| VM CPU / RAM / disk | [вставить] |
-| StorageClass | local-path |
-| VM IP на момент опыта | [вставить] |
-
-## 3. Helm releases и версии
-
-| Release | Chart | Chart version | Status |
-|---|---|---:|---|
-| monitoring | prometheus-community/kube-prometheus-stack | 96.9.5 | [вывод helm list] |
-| loki | grafana-community/loki | 21.6.5 | [вывод helm list] |
-| alloy | grafana/alloy | 1.17.0 | [вывод helm list] |
-
-В values зафиксированы короткий retention, PVC с StorageClass local-path и ограничения ресурсов
-для одноузлового кластера. В Loki используется monolithic/filesystem режим, не обеспечивающий
-высокую доступность production-уровня.
-
-Приложить вывод:
-
-~~~bash
-helm list -n monitoring
-kubectl get pods,svc,pvc -n monitoring -o wide
-~~~
-
 ## 4. Инструментирование FastAPI
 
-Файл: `rest_facade/observability.py`. Образ: `9z9z9z9z/maintenance-alert-facade:1.0.2`.
+Файл: `rest_facade/observability.py`.
+
+Образ: `9z9z9z9z/maintenance-alert-facade:1.0.2`.
 
 | Метрика | Тип | Labels / назначение |
 |---|---|---|
@@ -96,12 +68,12 @@ Endpoint `GET /metrics` отдаёт метрики Prometheus. Для запр�
 используются в labels. В метрике используется стабильный шаблон
 `/api/v1/notices/{notice_id}`. Request ID и фактический path хранятся как поля JSON-лога.
 
-Вставить фрагмент кода и фактический вывод:
-
-~~~bash
+``` bash
 kubectl port-forward -n msa-v3-drlivsie svc/rest-facade 18000:8000
+
 curl -fsS http://127.0.0.1:18000/metrics | grep -E '^http_(requests_total|request_duration_seconds|requests_in_progress)'
-~~~
+```
+![](../imgs/18000_200.png)
 
 ## 5. JSON logs и Alloy
 
@@ -117,15 +89,9 @@ observability.example/enabled: "true"
 
 Alloy работает как DaemonSet, обнаруживает Pod через Kubernetes API и отбирает только Pod
 с этой аннотацией. В Loki labels ограничены namespace, service, pod, container и level.
-Request ID разбирается из JSON, но не становится label.
+Request ID разбирается из JSON, но не становится label-ом.
 
-Вставить фактический JSON лог:
-
-~~~bash
-kubectl logs -n msa-v3-drlivsie deployment/rest-facade --tail=10
-~~~
-
-Вставить скриншот LogQL Explore с одним запросом и найденным request ID.
+![](../imgs/LogQL_example.png)
 
 ## 6. ServiceMonitor и Prometheus Target
 
@@ -137,12 +103,57 @@ ServiceMonitor `rest-facade` находится в namespace `msa-v3-drlivsie`:
 - relabelings добавляют namespace и service.
 
 Приложить YAML ServiceMonitor, вывод:
+``` yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"monitoring.coreos.com/v1","kind":"ServiceMonitor","metadata":{"annotations":{},"labels":{"app.kubernetes.io/name":"rest-facade","app.kubernetes.io/part-of":"maintenance-alerts"},"name":"rest-facade","namespace":"msa-v3-drlivsie"},"spec":{"endpoints":[{"interval":"15s","path":"/metrics","port":"http","relabelings":[{"sourceLabels":["__meta_kubernetes_namespace"],"targetLabel":"namespace"},{"sourceLabels":["__meta_kubernetes_service_label_app_kubernetes_io_name"],"targetLabel":"service"}],"scrapeTimeout":"5s"}],"namespaceSelector":{"matchNames":["msa-v3-drlivsie"]},"selector":{"matchLabels":{"app.kubernetes.io/name":"rest-facade"}}}}
+  creationTimestamp: "2026-12-24T12:15:29Z"
+  generation: 1
+  labels:
+    app.kubernetes.io/name: rest-facade
+    app.kubernetes.io/part-of: maintenance-alerts
+  name: rest-facade
+  namespace: msa-v3-drlivsie
+  resourceVersion: "16432"
+  uid: 12a67761-e0da-4ae5-a974-adf0706eaa64
+spec:
+  endpoints:
+  - interval: 15s
+    path: /metrics
+    port: http
+    relabelings:
+    - action: replace
+      sourceLabels:
+      - __meta_kubernetes_namespace
+      targetLabel: namespace
+    - action: replace
+      sourceLabels:
+      - __meta_kubernetes_service_label_app_kubernetes_io_name
+      targetLabel: service
+    scrapeTimeout: 5s
+  namespaceSelector:
+    matchNames:
+    - msa-v3-drlivsie
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rest-facade
+status:
+  bindings:
+  - conditions:
+    - lastTransitionTime: "2026-12-24T12:15:30Z"
+      observedGeneration: 1
+      status: "True"
+      type: Accepted
+    group: monitoring.coreos.com
+    name: monitoring-kube-prometheus-prometheus
+    namespace: monitoring
+    resource: prometheuses
 
-~~~bash
-kubectl get servicemonitor rest-facade -n msa-v3-drlivsie -o yaml
-~~~
-
-и скриншот Prometheus **Status → Targets** со статусом UP и именем сервиса.
+```
+![](../imgs/Prometheus_example.png)
 
 ## 7. PromQL и LogQL
 
@@ -193,10 +204,7 @@ up{namespace="msa-v3-drlivsie",service="rest-facade"}
 {namespace="msa-v3-drlivsie",service="rest-facade"} | json | request_id="lab6-metrics-01"
 ~~~
 
-Краткая интерпретация результатов: [заполнить по фактическим графикам/ответам].
-
-Вставить скриншот Grafana dashboard с панелями RPS, p95 (порог 0.30 s), 5xx ratio (порог 0.04)
-и логами.
+![](../imgs/observability_example.png)
 
 ## 8. Dashboard
 
@@ -208,7 +216,6 @@ ConfigMap: `k8s/lab6/dashboard-configmap.yaml`. Dashboard: **Maintenance Alerts 
 3. доля HTTP 5xx с порогом 0.04;
 4. JSON logs из Loki.
 
-Переменные dashboard: namespace, service. Вставить скриншот и проверить временной диапазон.
 
 ## 9. PrometheusRule и алерты
 
@@ -254,15 +261,24 @@ JSON-логи, при исправной зависимости большинс
 **Гипотеза:** задержка gRPC 1000 ms приведёт к превышению deadline REST Facade 300 ms и p95 > 0.30 s.
 
 Действие: установить `TEST_DELAY_MS=1000`, дождаться rollout, выполнить нагрузку 120/6.
-Фактический результат: [HTTP-коды, p95, график, JSON log].
+Фактический результат: 
+``` bash
+HTTP status counts:
+  504 120
+Requests: 120
+Concurrency: 6
+Wall time: 6.967 s
+Approx. RPS: 17.22
+Client p95: 0.342677 s
+```
+Поймал в k3s процессе перезапуска подов:
 
-Состояние основного alert:
-- Pending: [фактический результат];
-- Firing: [фактический результат].
+![](../imgs/24.12.1652.png)
 
 Восстановление: установить `TEST_DELAY_MS=0`, дождаться rollout, повторить нагрузку 120/6.
-Фактический p95 после восстановления: [значение]. Состояние основного alert: Inactive
-[фактический скриншот].
+
+![](../imgs/Repaired_graphics.png)
+
 
 ## 12. Эксперимент 3 — Отказ gRPC dependency и восстановление
 
@@ -271,19 +287,10 @@ JSON-логи, при исправной зависимости большинс
 
 Действие:
 
-~~~bash
+~~~ bash
 kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=0
 kubectl get endpointslices -n msa-v3-drlivsie -l kubernetes.io/service-name=domain-grpc
 ~~~
-
-Нагрузка: [фактический вывод 120 запросов / 6 параллельных].
-
-Доказательства:
-- EndpointSlice без Ready endpoints: [вставить];
-- HTTP status counts: [вставить];
-- Prometheus 5xx ratio: [значение];
-- Loki JSON log и request ID: [вставить];
-- состояние дополнительного alert: [вставить, если сработал].
 
 Восстановление:
 
@@ -292,54 +299,3 @@ kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=2
 kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie --timeout=180s
 kubectl get endpointslices -n msa-v3-drlivsie -l kubernetes.io/service-name=domain-grpc
 ~~~
-
-Повторная нагрузка и ответ API: [фактический результат]. Подтвердить Ready endpoints и HTTP 200.
-Итоговые настройки: 2 реплики, `TEST_DELAY_MS=0`, `TEST_FAIL_GET_ATTEMPTS=0`.
-
-## 13. Ошибка и диагностика
-
-Симптом: [фактический симптом].  
-Причина: [подтверждённая причина].  
-Проверка:
-
-~~~bash
-kubectl get pods,svc,pvc -n monitoring
-kubectl get servicemonitor,prometheusrule -n msa-v3-drlivsie
-kubectl logs -n monitoring daemonset/alloy --tail=100
-kubectl get endpointslices -n msa-v3-drlivsie
-~~~
-
-Исправление: [что изменено].  
-Повторная проверка: [фактическое подтверждение].
-
-## 14. Итоговое состояние
-
-~~~bash
-helm list -n monitoring
-kubectl get pods,svc,pvc -n monitoring -o wide
-kubectl get pods,svc,endpointslices -n msa-v3-drlivsie -o wide
-kubectl get servicemonitor,prometheusrule -n msa-v3-drlivsie
-~~~
-
-[Вставить фактический вывод и краткий итог: метрики доступны, target UP, логи поступают в Loki,
-дашборд отображает RPS/p95/5xx/logs, основной alert прошёл Pending/Firing/Inactive,
-gRPC dependency восстановлена.]
-
-## 15. Контрольные вопросы
-
-1. Чем наблюдаемость отличается от набора готовых проверок мониторинга?
-2. Как работает pull-модель Prometheus?
-3. Какую задачу решает ServiceMonitor и почему в нём указывается имя порта?
-4. Чем Counter отличается от Gauge?
-5. Почему для p95 нужна Histogram, а не среднее значение?
-6. Почему request ID нельзя использовать как label Prometheus и Loki?
-7. Чем шаблон маршрута отличается от полного URL с идентификатором?
-8. Почему пустой PromQL результат нельзя автоматически считать нулём?
-9. Какова роль поля `for` в алерте?
-10. Как различаются Pending, Firing и Inactive?
-11. Почему сбор логов в шаблоне ограничен аннотацией Pod?
-12. Какие данные нужно сопоставить, чтобы объяснить рост 5xx?
-13. Чем одноузловая учебная схема Loki отличается от production развертывания?
-14. Какие данные будут потеряны при удалении PVC?
-15. Как в дальнейшем связать метрику и лог с распределённой трассировкой?
-

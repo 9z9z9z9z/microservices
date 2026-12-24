@@ -132,10 +132,10 @@ helm repo update
 ~~~bash
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
 
-helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \\
-  --version 96.9.5 \\
-  --namespace monitoring \\
-  --values helm/kube-prometheus-stack-values.yaml \\
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --version 96.9.5 \
+  --namespace monitoring \
+  --values helm/kube-prometheus-stack-values.yaml \
   --wait --timeout 10m
 ~~~
 
@@ -150,16 +150,16 @@ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \\
 ## 5. Установить Loki и Alloy
 
 ~~~bash
-helm upgrade --install loki grafana-community/loki \\
-  --version 21.6.5 \\
-  --namespace monitoring \\
-  --values helm/loki-values.yaml \\
+helm upgrade --install loki grafana-community/loki \
+  --version 21.6.5 \
+  --namespace monitoring \
+  --values helm/loki-values.yaml \
   --wait --timeout 10m
 
-helm upgrade --install alloy grafana/alloy \\
-  --version 1.17.0 \\
-  --namespace monitoring \\
-  --values helm/alloy-values.yaml \\
+helm upgrade --install alloy grafana/alloy \
+  --version 1.17.0 \
+  --namespace monitoring \
+  --values helm/alloy-values.yaml \
   --wait --timeout 10m
 ~~~
 
@@ -213,8 +213,10 @@ kubectl port-forward -n msa-v3-drlivsie svc/rest-facade 18000:8000
 Во втором терминале Ubuntu VM выполнить:
 
 ~~~bash
-curl -k -i -H 'X-Request-ID: lab6-metrics-01' \\
-  https://alerts.lab.local/api/v1/notices/alert-001
+kubectl get deployment rest-facade -n msa-v3-drlivsie \
+                          -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+
+curl -i http://127.0.0.1:18000/metrics
 
 curl -fsS http://127.0.0.1:18000/metrics | grep -E '^http_(requests_total|request_duration_seconds|requests_in_progress)'
 ~~~
@@ -251,7 +253,7 @@ http://<IP-адрес-VM>:3000
 Логин Grafana: `admin`. Получить пароль из Secret в Ubuntu VM:
 
 ~~~bash
-kubectl get secret -n monitoring monitoring-grafana \\
+kubectl get secret -n monitoring monitoring-grafana \
   -o jsonpath='{.data.admin-password}' | base64 --decode
 printf '\\n'
 ~~~
@@ -262,7 +264,7 @@ Prometheus либо Loki.
 Для отдельного интерфейса Prometheus, если он нужен, во втором терминале VM:
 
 ~~~bash
-kubectl port-forward --address 0.0.0.0 -n monitoring \\
+kubectl port-forward --address 0.0.0.0 -n monitoring \
   svc/monitoring-kube-prometheus-prometheus 9090:9090
 ~~~
 
@@ -344,9 +346,9 @@ Gateway ЛР5 имеет собственный лимит 10 запросов/�
 Оставить port-forward из пункта 7 активным. Выполнять скрипт в Ubuntu VM, потому что адрес 127.0.0.1 относится к VM, где запущен kubectl port-forward. Команды можно запускать из Fish через `env`. В корне репозитория:
 
 ~~~bash
-env BASE_URL=http://127.0.0.1:18000 \\
-  REQUEST_PATH=/api/v1/notices/alert-001 \\
-  REQUESTS=120 PARALLELISM=6 \\
+env BASE_URL=http://127.0.0.1:18000 \
+  REQUEST_PATH=/api/v1/notices/alert-001 \
+  REQUESTS=120 PARALLELISM=6 \
   ./scripts/generate-load.sh
 ~~~
 
@@ -369,9 +371,9 @@ kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie --timeout=180s
 Оставить port-forward REST Facade активным и повторить 120 запросов / 6 параллельных:
 
 ~~~bash
-env BASE_URL=http://127.0.0.1:18000 \\
-  REQUEST_PATH=/api/v1/notices/alert-001 \\
-  REQUESTS=120 PARALLELISM=6 \\
+env BASE_URL=http://127.0.0.1:18000 \
+  REQUEST_PATH=/api/v1/notices/alert-001 \
+  REQUESTS=120 PARALLELISM=6 \
   ./scripts/generate-load.sh
 ~~~
 
@@ -404,16 +406,16 @@ kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie --timeout=180s
 
 ~~~bash
 kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=0
-kubectl get endpointslices -n msa-v3-drlivsie \\
+kubectl get endpointslices -n msa-v3-drlivsie \
   -l kubernetes.io/service-name=domain-grpc
 ~~~
 
 В EndpointSlice не должно остаться Ready endpoints. Повторить нагрузку через port-forward:
 
 ~~~bash
-env BASE_URL=http://127.0.0.1:18000 \\
-  REQUEST_PATH=/api/v1/notices/alert-001 \\
-  REQUESTS=120 PARALLELISM=6 \\
+env BASE_URL=http://127.0.0.1:18000 \
+  REQUEST_PATH=/api/v1/notices/alert-001 \
+  REQUESTS=120 PARALLELISM=6 \
   ./scripts/generate-load.sh
 ~~~
 
@@ -427,7 +429,7 @@ env BASE_URL=http://127.0.0.1:18000 \\
 ~~~bash
 kubectl scale deployment/domain-grpc -n msa-v3-drlivsie --replicas=2
 kubectl rollout status deployment/domain-grpc -n msa-v3-drlivsie --timeout=180s
-kubectl get endpointslices -n msa-v3-drlivsie \\
+kubectl get endpointslices -n msa-v3-drlivsie \
   -l kubernetes.io/service-name=domain-grpc
 ~~~
 
